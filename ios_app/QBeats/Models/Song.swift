@@ -10,6 +10,11 @@ import Foundation
 // - rename di un campo REQUIRED (id/name/sections/countIn) → i songs.json
 //   vecchi non hanno la chiave nuova → keyNotFound → swallow dello store
 //   (QBeatsStore.swift:163-165) → WIPE dell'INTERO catalogo;
+//   ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «→ swallow dello store /
+//   (QBeatsStore.swift:163-165) → WIPE dell'INTERO catalogo» non vale piu': da A443 un decode fallito
+//   non svuota il catalogo, lo lascia su disco com'e'; il negozio non salva (scrittura niente) e l'app
+//   lo dice (Models/CatalogPersistence.swift, Models/CatalogAlert.swift). Resta grave: la libreria si
+//   blocca (niente in memoria, nessun salvataggio) finche' il file non si legge.
 // - rename di un campo TOLLERANTE (backtrackFilename/metronomeMode) →
 //   perdita SILENZIOSA di quel solo campo (nil/.fixed), catalogo vivo.
 // Backstop = le fixture di round-trip su JSON vecchio (QBeatsTests), NON le
@@ -46,6 +51,11 @@ struct Song: Codable, Identifiable {
     // Un throw qui viene INGOIATO dallo store (QBeatsStore.swift:163-165) e
     // per l'utente è il catalogo canzoni VUOTO, reso permanente dal primo
     // save: ogni scelta di questo decoder è anti-perdita-dati.
+    // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «INGOIATO dallo store
+    // (QBeatsStore.swift:163-165)» e «il catalogo canzoni VUOTO, reso permanente dal primo save» non
+    // valgono piu': da A443 un throw qui rende songs.json illeggibile (decodifica), in memoria non entra
+    // niente, il negozio non salva e l'app lo dice; il file resta su disco com'e'. Per l'utente e' la
+    // libreria bloccata: ogni scelta di questo decoder resta anti-perdita-dati.
     // encode(to:) resta SINTETIZZATO (come SongSection).
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,6 +81,9 @@ struct Song: Codable, Identifiable {
         // valore ignoto → .fixed, e al re-save viene riscritto .fixed: si
         // perde la fedeltà di UN campo, si salva l'INTERO catalogo. Chiave
         // assente (songs.json pre-A5b) → .fixed.
+        // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «→ swallow → wipe» non vale
+        // piu': da A443 il throw blocca la libreria (niente in memoria, nessun salvataggio, l'avviso),
+        // senza riscrivere il file.
         metronomeMode = try c.decodeIfPresent(String.self, forKey: .metronomeMode)
             .flatMap(MetronomeMode.init(rawValue:)) ?? .fixed
     }

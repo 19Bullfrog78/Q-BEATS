@@ -99,8 +99,13 @@ struct SongEditorView: View {
 
     private func save() {
         Task { @MainActor in
-            await store.updateSong(draft)
-            dismiss()
+            // A443 (28/11/2026, par. 2.10) — l'editor si chiude solo se il negozio non ha rifiutato la modifica;
+            // rifiutata (la libreria non e' caricata, o la canzone non c'e' piu') resta aperto con la bozza, e
+            // l'avviso lo dice.
+            let response = await store.updateSong(draft)
+            if !response.isRejected {
+                dismiss()
+            }
         }
     }
 }

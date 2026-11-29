@@ -6,6 +6,11 @@ import XCTest
 // campo-per-campo. Un fallimento di decode qui, in produzione, è il catalogo
 // canzoni VUOTO (swallow QBeatsStore.swift:163-165, permanente al primo
 // save): questi test sono il guardiano anti-perdita-dati dell'atomo A5b.
+// ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «il catalogo canzoni VUOTO
+// (swallow QBeatsStore.swift:163-165, permanente al primo save)» non vale piu': da A443 un decode
+// fallito lascia songs.json su disco com'e', in memoria non entra niente, il negozio non salva e
+// l'app lo dice (Models/CatalogPersistence.swift). E' ancora grave (la libreria bloccata): le
+// fixture e le prove restano.
 // F1 doppia-chiave-assente · F2 round-trip .adaptive (config store) ·
 // F4 filo-in off/adaptive · F5 rawValue ignoto → .fixed (ruling ⑤ emendato)
 // · F6 sezione formato VECCHIO senza beatUnit sotto il nuovo decoder.
@@ -20,6 +25,9 @@ final class SongRetroCompatDecodingTests: XCTestCase {
         // niente "backtrackFilename" (l'encoder sintetico OMETTE la chiave
         // quando nil — così appare sul device ogni song senza backtrack).
         // Espone il wipe se qualcuno regredisce backtrackFilename a `decode`.
+        // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «Espone il wipe» non vale
+        // piu': da A443 non e' un wipe ma la libreria bloccata (songs.json illeggibile, nessun
+        // salvataggio, l'avviso).
         let literal = Data("""
         {
           "countIn" : 1,
@@ -68,6 +76,10 @@ final class SongRetroCompatDecodingTests: XCTestCase {
 
         // Stessa config dello store: encoder QBeatsStore.swift:175-177,
         // decoder :159-160.
+        // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «encoder
+        // QBeatsStore.swift:175-177, / decoder :159-160» non vale piu': la configurazione e' la stessa,
+        // ma da A443 l'encoder e il decoder dello store stanno in Models/CatalogPersistence.swift
+        // (`CatalogDiskIO.encode` e `CatalogDiskIO.readCatalogFile`), non piu' a quelle righe.
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

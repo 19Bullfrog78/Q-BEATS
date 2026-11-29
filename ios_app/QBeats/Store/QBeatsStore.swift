@@ -24,102 +24,144 @@ final class QBeatsStore: ObservableObject {
     // architetturale lieve, DICHIARATO e ACCETTATO (BOX3 V92 §4). ⚠️ SOLO l'ordine è condiviso
     // (Q15): la SEARCH è LOCALE alle viste (Q-Live ha la sua «search no-sort», SCALETTA:130) →
     // NON sta qui, sta in @State di ShowsListView.
+    // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11; note del verificatore B2, NOTA 3). Qui sopra
+    // «ASSENTE da save()/load()»: da A443 `save()` non c'e' piu'; l'ordine degli show resta fuori dal disco
+    // (non e' in CatalogContents, Models/CatalogPersistence.swift), quindi la frase resta vera nel senso.
     @Published var showsSortKey: ShowsSortKey = .name
     @Published var showsSortAscending: Bool = true
 
-    private init() {}
+    // MARK: - A443 · FASE 1, MANDATO 1 (28/11/2026) — le letture e i salvataggi
+    // La memoria restano le tre @Published qui sopra. Il caricamento, il cancello unico delle modifiche e la fila dei
+    // salvataggi stanno in Models/CatalogPersistence.swift (per il banco), che legge e scrive la memoria attraverso
+    // l'accesso qui sotto, senza una copia sua. Un file che non si legge non si sovrascrive mai: col caricamento non
+    // finito bene (scrittura niente) ogni modifica e' rifiutata e l'app lo dice (Models/CatalogAlert.swift); con
+    // backtracks.json che non si legge (senza-basi) si salvano canzoni e scalette e backtracks.json non si tocca.
+    // Le righe di registro le scrive il negozio (`writeLog`).
 
-    // MARK: - Load / Save
+    /// La fila degli avvisi del catalogo: un oggetto a parte, cosi' la radice osserva solo lei.
+    let alerts: CatalogAlertQueue
 
-    func load() async throws {
-        let (loadedSongs, loadedSetlists, loadedBacktracks) = try await Task.detached(priority: .utility) {
-            let base = QBeatsStore.resolveBaseURL()
-            try QBeatsStore.ensureDirectory(base)
-            let songs: [Song] = try QBeatsStore.coordinatedRead(
-                at: base.appendingPathComponent("songs.json"), default: []
-            )
-            let setlists: [Setlist] = try QBeatsStore.coordinatedRead(
-                at: base.appendingPathComponent("setlists.json"), default: []
-            )
-            // A5c-1 — terzo catalogo, lettura ISOLATA e NON-FATALE (piano v2,
-            // rimedio m3): un errore I/O sul SOLO backtracks.json non deve MAI
-            // abortire il load di songs/setlists — un load abortito lascia
-            // songs=[] in RAM e il primo save() renderebbe il vuoto permanente
-            // (wipe). Catalogo NUOVO: il default [] non perde nulla.
-            var backtracks: [BacktrackFile] = []
-            do {
-                backtracks = try QBeatsStore.coordinatedRead(
-                    at: base.appendingPathComponent("backtracks.json"), default: []
-                )
-            } catch {
-                logger.error("load — backtracks.json read error (non-fatal): \(error)")
-            }
-            return (songs, setlists, backtracks)
-        }.value
-        songs = loadedSongs
-        setlists = loadedSetlists
-        backtracks = loadedBacktracks
-        logger.info("load — songs: \(self.songs.count), setlists: \(self.setlists.count), backtracks: \(self.backtracks.count)")
+    private lazy var persistence: CatalogPersistence = CatalogPersistence(
+        folderProvider: { QBeatsStore.resolveBaseURL() },
+        io: .live,
+        memory: CatalogMemoryAccess(
+            read: { [unowned self] in
+                CatalogContents(songs: self.songs, setlists: self.setlists, backtracks: self.backtracks)
+            },
+            write: { [unowned self] contents in
+                self.songs = contents.songs
+                self.setlists = contents.setlists
+                self.backtracks = contents.backtracks
+            }),
+        alerts: alerts,
+        log: { event in QBeatsStore.writeLog(event) })
+
+    private init() {
+        alerts = CatalogAlertQueue()
     }
 
-    func save() async throws {
-        let songsSnapshot = songs
-        let setlistsSnapshot = setlists
-        let backtracksSnapshot = backtracks
-        try await Task.detached(priority: .utility) { [songsSnapshot, setlistsSnapshot, backtracksSnapshot] in
-            let base = QBeatsStore.resolveBaseURL()
-            try QBeatsStore.ensureDirectory(base)
-            try QBeatsStore.coordinatedWrite(songsSnapshot, to: base.appendingPathComponent("songs.json"))
-            try QBeatsStore.coordinatedWrite(setlistsSnapshot, to: base.appendingPathComponent("setlists.json"))
-            try QBeatsStore.coordinatedWrite(backtracksSnapshot, to: base.appendingPathComponent("backtracks.json"))
-        }.value
-        logger.info("save — songs: \(self.songs.count), setlists: \(self.setlists.count), backtracks: \(self.backtracks.count)")
+    // MARK: - Load
+
+    /// Il caricamento, una volta sola per processo: una seconda chiamata aspetta il primo. Non lancia: l'esito lo
+    /// tiene il negozio.
+    func load() async {
+        await persistence.load()
+    }
+
+    /// Il caso .background del gestore di scenePhase (A443 seguito-2, 2.1): il negozio sa che l'app e' passata dallo
+    /// sfondo.
+    func sceneEnteredBackground() {
+        persistence.sceneEnteredBackground()
+    }
+
+    /// Il caso .active del gestore di scenePhase: con la scrittura niente, il nuovo tentativo.
+    func sceneBecameActive() {
+        persistence.sceneBecameActive()
+    }
+
+    /// Aspetta la fine del caricamento (e di un tentativo in corso).
+    func waitUntilLoaded() async {
+        await persistence.waitUntilReady()
+    }
+
+    /// La cartella delle basi, dalla cartella dei dati scelta una volta sola nel caricamento; nil prima della fine
+    /// del caricamento.
+    var backtracksFolderURL: URL? {
+        persistence.backtracksFolderURL
     }
 
     // MARK: - Songs CRUD
 
-    func addSong(_ song: Song) async {
-        songs.append(song)
-        try? await save()
+    @discardableResult
+    func addSong(_ song: Song) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "addSong", kind: .songsAndShows) { contents in
+            contents.songs.append(song)
+            return .applied
+        })
     }
 
-    func updateSong(_ song: Song) async {
-        guard let idx = songs.firstIndex(where: { $0.id == song.id }) else { return }
-        songs[idx] = song
-        try? await save()
+    @discardableResult
+    func updateSong(_ song: Song) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "updateSong", kind: .songsAndShows) { contents in
+            guard let idx = contents.songs.firstIndex(where: { $0.id == song.id }) else {
+                return .rejected(.canzoneAssente)
+            }
+            contents.songs[idx] = song
+            return .applied
+        })
     }
 
-    func deleteSong(id: UUID) async {
-        songs.removeAll { $0.id == id }
-        try? await save()
+    @discardableResult
+    func deleteSong(id: UUID) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "deleteSong", kind: .songsAndShows) { contents in
+            contents.songs.removeAll { $0.id == id }
+            return .applied
+        })
     }
 
-    func moveSongs(from source: IndexSet, to destination: Int) async {
-        songs.move(fromOffsets: source, toOffset: destination)
-        try? await save()
+    @discardableResult
+    func moveSongs(from source: IndexSet, to destination: Int) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "moveSongs", kind: .songsAndShows) { contents in
+            contents.songs.move(fromOffsets: source, toOffset: destination)
+            return .applied
+        })
     }
 
     // MARK: - Setlists CRUD
 
-    func addSetlist(_ setlist: Setlist) async {
-        setlists.append(setlist)
-        try? await save()
+    @discardableResult
+    func addSetlist(_ setlist: Setlist) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "addSetlist", kind: .songsAndShows) { contents in
+            contents.setlists.append(setlist)
+            return .applied
+        })
     }
 
-    func updateSetlist(_ setlist: Setlist) async {
-        guard let idx = setlists.firstIndex(where: { $0.id == setlist.id }) else { return }
-        setlists[idx] = setlist
-        try? await save()
+    @discardableResult
+    func updateSetlist(_ setlist: Setlist) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "updateSetlist", kind: .songsAndShows) { contents in
+            guard let idx = contents.setlists.firstIndex(where: { $0.id == setlist.id }) else {
+                return .rejected(.scalettaAssente)
+            }
+            contents.setlists[idx] = setlist
+            return .applied
+        })
     }
 
-    func deleteSetlist(id: UUID) async {
-        setlists.removeAll { $0.id == id }
-        try? await save()
+    @discardableResult
+    func deleteSetlist(id: UUID) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "deleteSetlist", kind: .songsAndShows) { contents in
+            contents.setlists.removeAll { $0.id == id }
+            return .applied
+        })
     }
 
-    func moveSetlists(from source: IndexSet, to destination: Int) async {
-        setlists.move(fromOffsets: source, toOffset: destination)
-        try? await save()
+    @discardableResult
+    func moveSetlists(from source: IndexSet, to destination: Int) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "moveSetlists", kind: .songsAndShows) { contents in
+            contents.setlists.move(fromOffsets: source, toOffset: destination)
+            return .applied
+        })
     }
 
     // MARK: - Backtracks CRUD (A5c-1)
@@ -129,22 +171,53 @@ final class QBeatsStore: ObservableObject {
     // dal merge NON-distruttivo (BacktrackFile.merged) e upserta solo il
     // VINCITORE, quando differisce dall'esistente — così un entry in arrivo
     // non può clobberare un'analisi locale più nuova, per costruzione.
-    func upsertBacktrack(_ backtrack: BacktrackFile) async {
-        if let idx = backtracks.firstIndex(where: { $0.filename == backtrack.filename }) {
-            backtracks[idx] = backtrack
-        } else {
-            backtracks.append(backtrack)
-        }
-        try? await save()
+    // A443: il restore lo fa nel passo unico dell'import (`importCatalog`, CatalogPersistence.performImport).
+    @discardableResult
+    func upsertBacktrack(_ backtrack: BacktrackFile) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "upsertBacktrack", kind: .backtracks) { contents in
+            if let idx = contents.backtracks.firstIndex(where: { $0.filename == backtrack.filename }) {
+                contents.backtracks[idx] = backtrack
+            } else {
+                contents.backtracks.append(backtrack)
+            }
+            return .applied
+        })
     }
 
-    func deleteBacktrack(filename: String) async {
-        backtracks.removeAll { $0.filename == filename }
-        try? await save()
+    @discardableResult
+    func deleteBacktrack(filename: String) async -> CatalogGateResponse {
+        await persistence.perform(CatalogChange(gesture: "deleteBacktrack", kind: .backtracks) { contents in
+            contents.backtracks.removeAll { $0.filename == filename }
+            return .applied
+        })
     }
 
     func backtrack(for filename: String) -> BacktrackFile? {
         backtracks.first { $0.filename == filename }
+    }
+
+    // MARK: - Import / export (A443, par. 2.7)
+
+    /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; il rifiuto se la scrittura non e' tutto.
+    func importRefusal() async -> CatalogRejection? {
+        await persistence.importRefusal()
+    }
+
+    /// Il passo unico dell'import: canzoni, scalette e basi vincitrici in un passo solo, con un salvataggio solo.
+    func importCatalog(songs: [Song], setlists: [Setlist],
+                       incomingBacktracks: [BacktrackFile]) async -> CatalogImportOutcome {
+        await persistence.performImport(songs: songs, setlists: setlists, incomingBacktracks: incomingBacktracks)
+    }
+
+    /// L'export: aspetta il caricamento; con la scrittura niente si rifiuta.
+    func exportPermission() async -> CatalogExportPermission {
+        await persistence.exportPermission()
+    }
+
+    /// La riga del registro di un export fatto con senza-basi.
+    func noteExportWithoutAnalysis(songs: Int, setlists: Int) {
+        os_log("[Q-BEATS][STORE] export senza analisi canzoni:%d scalette:%d",
+               log: .default, type: .default, songs, setlists)
     }
 
     // MARK: - Resolution
@@ -202,6 +275,51 @@ final class QBeatsStore: ObservableObject {
     }
     #endif
 
+    #if DEBUG
+    // MARK: - Lo strumento di prova dei file del catalogo (A443 SEGUITO-1, solo DEBUG), tutto in sola lettura
+
+    /// La cartella dei dati scelta al caricamento (nil prima della fine del caricamento).
+    var debugCatalogFolderURL: URL? {
+        persistence.baseURL
+    }
+
+    /// La scrittura permessa: «tutto», «senza-basi» o «niente».
+    var debugWriteModeRawValue: String {
+        persistence.writeMode.rawValue
+    }
+
+    /// Aspetta la fine dei salvataggi gia' in fila.
+    func debugWaitForPendingSaves() async {
+        await persistence.waitForPendingSaves()
+    }
+    #endif
+
+    // MARK: - Il registro (A443, par. 2.9)
+
+    private static func writeLog(_ event: CatalogLogEvent) {
+        switch event {
+        case .loaded(let report):
+            os_log("[Q-BEATS][STORE] caricamento songs:%{public}@ setlists:%{public}@ backtracks:%{public}@ scrittura:%{public}@ canzoni:%d scalette:%d basi:%d",
+                   log: .default, type: .default,
+                   report.songs.logLabel, report.setlists.logLabel, report.backtracks.logLabel,
+                   report.mode.rawValue, report.songCount, report.setlistCount, report.backtrackCount)
+            for line in report.readErrors {
+                os_log("[Q-BEATS][STORE] errore di lettura file:%{public}@ errore:%{public}@",
+                       log: .default, type: .error, line.file.rawValue, line.error)
+            }
+        case .rejected(let gesture, let reason):
+            os_log("[Q-BEATS][STORE] modifica rifiutata gesto:%{public}@ motivo:%{public}@",
+                   log: .default, type: .default, gesture, reason.rawValue)
+        case .saveFailed(let failure):
+            os_log("[Q-BEATS][STORE] salvataggio fallito file:%{public}@ errore:%{public}@ originale:%{public}@ temporaneo:%{public}@",
+                   log: .default, type: .error,
+                   failure.file, failure.error, failure.originalLocation ?? "-", failure.temporaryLeft ?? "-")
+        case .saved(let files, let songs, let setlists, let backtracks):
+            os_log("[Q-BEATS][STORE] salvataggio ok file:%d canzoni:%d scalette:%d basi:%d",
+                   log: .default, type: .default, files, songs, setlists, backtracks)
+        }
+    }
+
     // MARK: - Private
 
     nonisolated private static func resolveBaseURL() -> URL {
@@ -210,74 +328,5 @@ final class QBeatsStore: ObservableObject {
         }
         logger.warning("iCloud container unavailable — using local Documents")
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    }
-
-    // Single source of truth for backtrack audio file location.
-    // Used by QBeatsBackupManager and future Layer 3 song player.
-    nonisolated static func backtrackBaseURL() -> URL {
-        resolveBaseURL().appendingPathComponent("Backtracks", isDirectory: true)
-    }
-
-    nonisolated private static func ensureDirectory(_ url: URL) throws {
-        guard !FileManager.default.fileExists(atPath: url.path) else { return }
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-    }
-
-    nonisolated private static func coordinatedRead<T: Decodable>(at url: URL, default defaultValue: T) throws -> T {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            logger.info("coordinatedRead — \(url.lastPathComponent) not found, using default")
-            return defaultValue
-        }
-        var result = defaultValue
-        var coordinatorError: NSError?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinatorError) { readURL in
-            do {
-                let data = try Data(contentsOf: readURL)
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                result = try decoder.decode(T.self, from: data)
-                logger.info("coordinatedRead — \(url.lastPathComponent) OK")
-            } catch {
-                logger.error("coordinatedRead — decode error for \(url.lastPathComponent): \(error)")
-            }
-        }
-        if let error = coordinatorError {
-            logger.error("coordinatedRead — coordinator error: \(error)")
-            throw error
-        }
-        return result
-    }
-
-    nonisolated private static func coordinatedWrite<T: Encodable>(_ value: T, to url: URL) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(value)
-        var coordinatorError: NSError?
-        var writeError: Error?
-        let coordinator = NSFileCoordinator()
-        coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinatorError) { writeURL in
-            do {
-                let tempURL = writeURL.deletingLastPathComponent()
-                    .appendingPathComponent(".\(UUID().uuidString).tmp")
-                try data.write(to: tempURL)
-                try FileManager.default.replaceItem(
-                    at: writeURL, withItemAt: tempURL,
-                    backupItemName: nil, options: [], resultingItemURL: nil
-                )
-                logger.info("coordinatedWrite — \(url.lastPathComponent) OK")
-            } catch {
-                writeError = error
-            }
-        }
-        if let error = coordinatorError {
-            logger.error("coordinatedWrite — coordinator error: \(error)")
-            throw error
-        }
-        if let error = writeError {
-            logger.error("coordinatedWrite — write error for \(url.lastPathComponent): \(error)")
-            throw error
-        }
     }
 }

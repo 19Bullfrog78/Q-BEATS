@@ -36,6 +36,15 @@ struct DebugView: View {
     @State private var activeModal: ActiveModal? = nil
     @State private var showImporter = false
     @State private var backupError: String? = nil
+    // --- A443 SEGUITO-1 — lo strumento di prova dei file del catalogo (Models/CatalogTestBench.swift) ---
+    // nil finche' il caricamento non e' finito: lo stato dice «caricamento non finito» e ogni tasto e' spento.
+    @State private var benchSnapshot: CatalogTestBenchSnapshot? = nil
+    @State private var benchWriteMode: String = ""
+    @State private var benchBusy = false
+    // A443 seguito-2 (2.3): l'azione che aspetta la conferma; l'ultimo esito vive in CatalogTestBenchLog (fondo del
+    // file), a vita di processo, e non si perde chiudendo il Debug.
+    @State private var benchPending: CatalogTestBenchAction? = nil
+    @ObservedObject private var benchLog = CatalogTestBenchLog.shared
 
     // --- Registro esportato dall'app (A402) ---
     // «Esporta registro»: l'app rilegge le proprie righe di registro (`DebugLogExporter`, `OSLogStore`) e le salva
@@ -61,6 +70,8 @@ struct DebugView: View {
         backupError = nil
         Task {
             do {
+                // A443 (28/11/2026, par. 2.7) — prima di leggere canzoni e scalette aspetta il caricamento.
+                await QBeatsStore.shared.waitUntilLoaded()
                 // settings: nil = backup del SOLO catalogo per il round-trip
                 // (niente sovrascrittura delle impostazioni al re-import).
                 let songs = QBeatsStore.shared.songs
@@ -82,6 +93,61 @@ struct DebugView: View {
                     os_log("[DebugView] Export error: %{public}@", log: .default, type: .error, error.localizedDescription)
                 }
             }
+        }
+    }
+
+    // MARK: - A443 SEGUITO-1 — lo strumento di prova dei file del catalogo
+
+    private var benchStatusText: String {
+        guard let snapshot = benchSnapshot else { return "caricamento non finito" }
+        return "scrittura: \(benchWriteMode)\n" + CatalogTestBench.statusText(snapshot)
+    }
+
+    private var benchAvailability: CatalogTestBenchAvailability {
+        guard !benchBusy else { return .allOff }
+        return CatalogTestBench.availability(benchSnapshot, writeMode: CatalogWriteMode(rawValue: benchWriteMode))
+    }
+
+    /// A443 seguito-2 (2.3): «Aggiorna stato» e «1» partono al tocco; 2a, 2b, 2c, 2d, 3 e 4 chiedono la conferma.
+    private func benchButton(_ title: String, _ action: CatalogTestBenchAction, enabled: Bool) -> some View {
+        Button(title) {
+            if CatalogTestBenchLog.needsConfirmation(action) {
+                benchPending = action
+            } else {
+                runBench(action)
+            }
+        }
+        .disabled(!enabled)
+    }
+
+    private var benchConfirmShown: Binding<Bool> {
+        Binding(get: { benchPending != nil }, set: { if !$0 { benchPending = nil } })
+    }
+
+    /// Prima di ogni azione: la fine del caricamento e dei salvataggi in fila; poi l'azione fuori dal filo
+    /// principale, sulla cartella dei dati che il negozio ha scelto al caricamento; esito e stato tornano qui.
+    private func runBench(_ action: CatalogTestBenchAction) {
+        guard !benchBusy else { return }
+        benchBusy = true
+        Task { @MainActor in
+            await QBeatsStore.shared.waitUntilLoaded()
+            await QBeatsStore.shared.debugWaitForPendingSaves()
+            let folder = QBeatsStore.shared.debugCatalogFolderURL
+            let modeRaw = QBeatsStore.shared.debugWriteModeRawValue
+            let mode = CatalogWriteMode(rawValue: modeRaw)
+            let done = await Task.detached(priority: .utility) { () -> (CatalogTestBenchOutcome?, CatalogTestBenchSnapshot?) in
+                guard let folder else { return (nil, nil) }
+                let outcome = CatalogTestBench.perform(action, dataFolder: folder, writeMode: mode)
+                return (outcome, CatalogTestBench.snapshot(dataFolder: folder))
+            }.value
+            benchWriteMode = modeRaw
+            benchSnapshot = done.1
+            if action != .refresh {
+                // A443 seguito-2 (2.3): l'esito, la sua ora e la riga di registro.
+                let outcome = done.0 ?? CatalogTestBenchOutcome(done: false, text: "Non fatto: la cartella dei dati non e' ancora scelta.")
+                CatalogTestBenchLog.shared.record(action, outcome)
+            }
+            benchBusy = false
         }
     }
 
@@ -186,6 +252,39 @@ struct DebugView: View {
                     }
                     Text("Export → foglio di condivisione → \"Salva su File\". Poi Import → scegli il .qbeats da File.")
                         .font(.caption2).foregroundColor(.secondary)
+                }
+
+                // --- A443 SEGUITO-1 — PROVA DEI FILE DEL CATALOGO (solo DEBUG) ---
+                // Mette da parte i file veri, rompe un file alla volta, mostra lo stato, rimette i file veri. Le
+                // scritture passano fuori dal cancello apposta (Models/CatalogTestBench.swift).
+                SwiftUI.Section("PROVA A443 · FILE DEL CATALOGO") {
+                    Text(benchStatusText)
+                        .font(.system(.caption2, design: .monospaced))
+                    benchButton("Aggiorna stato", .refresh, enabled: benchAvailability.refresh)
+                    benchButton("1 · Metti da parte i file veri", .setAside, enabled: benchAvailability.setAside)
+                    benchButton("2a · songs.json vuoto", .breakFile(.songsEmpty),
+                                enabled: benchAvailability.breaks[.songsEmpty] ?? false)
+                    benchButton("2b · songs.json rotto", .breakFile(.songsBroken),
+                                enabled: benchAvailability.breaks[.songsBroken] ?? false)
+                    benchButton("2c · Togli setlists.json", .breakFile(.setlistsRemoved),
+                                enabled: benchAvailability.breaks[.setlistsRemoved] ?? false)
+                    benchButton("2d · backtracks.json rotto", .breakFile(.backtracksBroken),
+                                enabled: benchAvailability.breaks[.backtracksBroken] ?? false)
+                    benchButton("3 · Rimetti i file veri", .restore, enabled: benchAvailability.restore)
+                    benchButton("4 · Togli la copia", .removeCopy, enabled: benchAvailability.removeCopy)
+                    if let result = benchLog.lastText {
+                        Text("\(benchLog.lastTime ?? "--:--:--") · \(result)").font(.caption)
+                    }
+                }
+                .onAppear { runBench(.refresh) }
+                // A443 seguito-2 (2.3): la conferma dei tasti 2a, 2b, 2c, 2d, 3 e 4.
+                .confirmationDialog(benchPending.map(CatalogTestBenchLog.name) ?? "",
+                                    isPresented: benchConfirmShown, titleVisibility: .visible,
+                                    presenting: benchPending) { action in
+                    Button(CatalogTestBenchLog.name(action), role: .destructive) { runBench(action) }
+                    Button("Annulla", role: .cancel) { CatalogTestBenchLog.shared.recordCancel(action) }
+                } message: { action in
+                    Text(CatalogTestBenchLog.what(action))
                 }
 
                 // --- INFO HARDWARE ---
@@ -1307,6 +1406,90 @@ struct DebugToolbarModifier: ViewModifier {
                 }
             }
             .sheet(isPresented: $showDebug) { DebugView() }
+    }
+}
+
+/// A443 SEGUITO-2 (28/11/2026, par. 2.3) — lo strumento di prova dei file del catalogo: l'ultimo esito con la sua ora,
+/// a vita di processo (non lo @State della vista: resta chiudendo e riaprendo il Debug, finche' l'app non si chiude),
+/// e la riga di registro di ogni azione confermata, nella forma delle righe del negozio (Store/QBeatsStore.swift).
+@MainActor
+final class CatalogTestBenchLog: ObservableObject {
+    static let shared = CatalogTestBenchLog()
+
+    @Published private(set) var lastText: String? = nil
+    @Published private(set) var lastTime: String? = nil
+
+    private let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+
+    private init() {}
+
+    /// Un'azione fatta (non «Aggiorna stato»): l'esito, l'ora e la riga di registro.
+    func record(_ action: CatalogTestBenchAction, _ outcome: CatalogTestBenchOutcome) {
+        lastText = outcome.text
+        lastTime = clock.string(from: Date())
+        os_log("[Q-BEATS][PROVA-A443] azione:%{public}@ fatto:%d testo:%{public}@",
+               log: .default, type: .default, Self.code(action), outcome.done ? 1 : 0, outcome.text)
+    }
+
+    /// «Annulla» nella conferma.
+    func recordCancel(_ action: CatalogTestBenchAction) {
+        os_log("[Q-BEATS][PROVA-A443] annullato azione:%{public}@",
+               log: .default, type: .default, Self.code(action))
+    }
+
+    /// Le azioni che chiedono la conferma: tutte, salvo «Aggiorna stato» e «1».
+    nonisolated static func needsConfirmation(_ action: CatalogTestBenchAction) -> Bool {
+        switch action {
+        case .refresh, .setAside: return false
+        case .breakFile, .restore, .removeCopy: return true
+        }
+    }
+
+    /// La sigla dell'azione nella riga di registro.
+    nonisolated static func code(_ action: CatalogTestBenchAction) -> String {
+        switch action {
+        case .refresh: return "aggiorna"
+        case .setAside: return "1"
+        case .breakFile(.songsEmpty): return "2a"
+        case .breakFile(.songsBroken): return "2b"
+        case .breakFile(.setlistsRemoved): return "2c"
+        case .breakFile(.backtracksBroken): return "2d"
+        case .restore: return "3"
+        case .removeCopy: return "4"
+        }
+    }
+
+    /// Il nome dell'azione, come sul suo tasto.
+    nonisolated static func name(_ action: CatalogTestBenchAction) -> String {
+        switch action {
+        case .refresh: return "Aggiorna stato"
+        case .setAside: return "1 · Metti da parte i file veri"
+        case .breakFile(.songsEmpty): return "2a · songs.json vuoto"
+        case .breakFile(.songsBroken): return "2b · songs.json rotto"
+        case .breakFile(.setlistsRemoved): return "2c · Togli setlists.json"
+        case .breakFile(.backtracksBroken): return "2d · backtracks.json rotto"
+        case .restore: return "3 · Rimetti i file veri"
+        case .removeCopy: return "4 · Togli la copia"
+        }
+    }
+
+    /// La riga della conferma su che cosa fa l'azione.
+    nonisolated static func what(_ action: CatalogTestBenchAction) -> String {
+        switch action {
+        case .refresh: return "Rilegge lo stato dei file."
+        case .setAside: return "Copia i file veri in \(CatalogTestBench.copyFolderName)."
+        case .breakFile(.songsEmpty): return "songs.json diventa un file di 0 byte."
+        case .breakFile(.songsBroken): return "songs.json diventa un file con un JSON non valido."
+        case .breakFile(.setlistsRemoved): return "setlists.json si toglie dalla cartella dei dati."
+        case .breakFile(.backtracksBroken): return "backtracks.json diventa un file con un JSON non valido."
+        case .restore: return "Le modifiche fatte durante la prova si perdono."
+        case .removeCopy: return "Si toglie la copia \(CatalogTestBench.copyFolderName); i file di adesso restano."
+        }
     }
 }
 #endif

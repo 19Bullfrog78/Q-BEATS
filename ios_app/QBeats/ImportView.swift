@@ -13,6 +13,9 @@ struct ImportView: View {
     @State private var isImporting = false
     @State private var importResult: ImportResult? = nil
     @State private var importError: String? = nil
+    /// A443 (28/11/2026, par. 2.7) — dopo I1 «Import» resta spento: la cartella dell'archivio e' gia' tolta; il foglio
+    /// si chiude con «Cancel» e l'import si rifa' riaprendo il file.
+    @State private var importRefused = false
 
     init(manifest: BackupManifest, store: QBeatsStore) {
         self.manifest = manifest
@@ -111,7 +114,9 @@ struct ImportView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
+                        // A443 (par. 2.7) — spento mentre l'import gira, come «Import».
                         Button("Cancel") { dismiss() }
+                            .disabled(isImporting)
                     }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button(action: doImport) {
@@ -121,11 +126,16 @@ struct ImportView: View {
                                 Text("Import")
                             }
                         }
-                        .disabled(isImporting || !canImport)
+                        .disabled(isImporting || !canImport || importRefused)
                     }
                 }
             }
         }
+        // A443 (par. 2.7) — mentre l'import gira il foglio non si chiude trascinandolo in giu' («a user can dismiss a
+        // sheet by dragging it down», iOS 15.0 e dopo,
+        // https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled(_:)), cosi' il risultato
+        // non si perde chiudendo il foglio a meta'.
+        .interactiveDismissDisabled(isImporting)
     }
 
     @ViewBuilder
@@ -137,6 +147,12 @@ struct ImportView: View {
             Text("Import complete")
                 .font(.headline)
             List {
+                // A443 (par. 2.7) — I2: l'import e' entrato ma il salvataggio sul dispositivo e' fallito. Un Text
+                // arancione come la riga dei duplicati, senza icona.
+                if result.notSavedToDevice {
+                    Text(CatalogText.importNotSaved)
+                        .foregroundColor(.orange)
+                }
                 if result.settingsImported {
                     Label("Settings imported", systemImage: "gearshape.fill")
                 }
@@ -189,6 +205,9 @@ struct ImportView: View {
                        log: .default, type: .default, result.songsImported, result.setlistsImported)
             } catch {
                 importError = error.localizedDescription
+                if let accessError = error as? CatalogAccessError, accessError == .importRefused {
+                    importRefused = true
+                }
                 os_log("[ImportView] Import error: %{public}@", log: .default, type: .error,
                        error.localizedDescription)
             }

@@ -13,6 +13,8 @@ struct ImportResult: Sendable {
     var songsDuplicated: Int
     var setlistsImported: Int
     var audioFilesImported: Int
+    /// A443 (par. 2.7) — l'import e' entrato in memoria ma il salvataggio sul dispositivo e' fallito (I2).
+    var notSavedToDevice: Bool
 }
 
 enum BackupError: LocalizedError {
@@ -38,16 +40,25 @@ enum QBeatsBackupManager {
         includeAudio: Bool,
         store: QBeatsStore
     ) async throws -> URL {
+        // A443 (28/11/2026, par. 2.7) — prima di tutto aspetta il caricamento; con la scrittura niente l'export si
+        // rifiuta (E1). Con senza-basi si fa (decisione di Mauro del 28/11): le basi in memoria sono [], quindi
+        // l'archivio non ha le analisi, e il registro lo dice.
+        let permission = await store.exportPermission()
+        if permission == .refused {
+            throw CatalogAccessError.exportRefused
+        }
         // A5c-1 — snapshot dei metadati mappa sul MainActor PRIMA del task
         // staccato (lo store è @MainActor: toccarlo dentro Task.detached
         // senza hop sarebbe un data-race). Simmetria del filtro: i METADATI
         // seguono le song selezionate SEMPRE (pesano nulla — un backup senza
         // audio porta comunque le analisi); l'AUDIO resta gated da includeAudio.
+        // A443 (par. 2.6): anche la cartella delle basi si legge qui, sul filo principale, dalla cartella dei dati
+        // scelta una volta sola nel caricamento.
         let selectedFilenames = Set(songs.compactMap(\.backtrackFilename))
-        let backtrackEntries = await MainActor.run {
-            store.backtracks.filter { selectedFilenames.contains($0.filename) }
+        let (backtrackEntries, backtracksFolder) = await MainActor.run {
+            (store.backtracks.filter { selectedFilenames.contains($0.filename) }, store.backtracksFolderURL)
         }
-        return try await Task.detached(priority: .utility) {
+        let archiveURL = try await Task.detached(priority: .utility) {
             let fm = FileManager.default
             let tempBase = fm.temporaryDirectory
                 .appendingPathComponent("qbeats_export_\(UUID().uuidString)", isDirectory: true)
@@ -81,10 +92,9 @@ enum QBeatsBackupManager {
 
             // backtracks/ (optional)
             var entries: [BackupSongEntry]
-            if includeAudio {
+            if includeAudio, let sourceBase = backtracksFolder {
                 let btDir = tempBase.appendingPathComponent("backtracks", isDirectory: true)
                 try fm.createDirectory(at: btDir, withIntermediateDirectories: true)
-                let sourceBase = resolveBacktracksURL()
                 entries = []
                 for song in songs {
                     guard let filename = song.backtrackFilename else {
@@ -142,6 +152,10 @@ enum QBeatsBackupManager {
             logger.info("export — archive created: \(outputURL.lastPathComponent)")
             return outputURL
         }.value
+        if permission == .withoutBacktrackAnalysis {
+            await store.noteExportWithoutAnalysis(songs: songs.count, setlists: setlists.count)
+        }
+        return archiveURL
     }
 
     // MARK: Parse
@@ -187,6 +201,20 @@ enum QBeatsBackupManager {
     ) async throws -> ImportResult {
 
         let extractDir = manifest.extractedDir
+        // A443 (28/11/2026, par. 2.7) — la cartella temporanea dell'archivio si toglie anche quando importSelected si
+        // ferma prima della fine (prima di A443 solo alla fine).
+        defer {
+            if let dir = extractDir {
+                try? FileManager.default.removeItem(at: dir)
+                logger.info("importSelected — temp dir cleaned")
+            }
+        }
+
+        // A443 (par. 2.7) — prima di tutto aspetta il caricamento; se la scrittura non e' tutto, I1, prima di toccare
+        // qualunque cosa (le impostazioni comprese, nessun audio copiato).
+        if await store.importRefusal() != nil {
+            throw CatalogAccessError.importRefused
+        }
 
         // Settings
         var settingsImported = false
@@ -225,13 +253,9 @@ enum QBeatsBackupManager {
             }
             songsToAdd.append(song)
         }
-        for song in songsToAdd { await store.addSong(song) }
-        logger.info("importSelected — \(songsToAdd.count) songs (\(songsDuplicated) duplicated)")
 
         // Setlists
         let selectedSetlists = manifest.setlists.filter { setlistIDs.contains($0.setlist.id) }
-        for entry in selectedSetlists { await store.addSetlist(entry.setlist) }
-        logger.info("importSelected — \(selectedSetlists.count) setlists")
 
         // Backtrack metadata (A5c-2) — SELEZIONE + MERGE non-distruttivo.
         // Selezione: solo le entry di manifest.backtracks il cui filename
@@ -243,26 +267,38 @@ enum QBeatsBackupManager {
         // dall'esistente. Zero scritture superflue del terzo catalogo:
         // il restore rende viva la finestra TD backtracks-load-riscrive-
         // vuoto (BUGS v30) e non deve aggravarla con save inutili.
-        var backtracksMerged = 0
+        // ⚠️ CORRETTO A443 (28/11/2026; mandato A443, par. 2.11). Qui sopra «il restore rende viva la finestra TD
+        // backtracks-load-riscrive-vuoto (BUGS v30) e non deve aggravarla con save inutili» non vale piu': con
+        // backtracks.json che non si legge il negozio non lo riscrive (scrittura senza-basi) e l'import si rifiuta
+        // (I1), quindi la finestra e' chiusa. Da A443 canzoni, scalette e basi vincitrici entrano in un passo solo
+        // del cancello, con un salvataggio solo (`QBeatsStore.importCatalog`); la politica resta BacktrackFile.merged.
         let selectedBacktrackFilenames = Set(selectedEntries.compactMap(\.song.backtrackFilename))
         let incomingBacktracks = (manifest.backtracks ?? [])
             .filter { selectedBacktrackFilenames.contains($0.filename) }
-        for incoming in incomingBacktracks {
-            let existing = await store.backtrack(for: incoming.filename)
-            let winner = BacktrackFile.merged(existing: existing, incoming: incoming)
-            if winner != existing {
-                await store.upsertBacktrack(winner)
-                backtracksMerged += 1
-            }
+        let outcome = await store.importCatalog(songs: songsToAdd,
+                                                setlists: selectedSetlists.map(\.setlist),
+                                                incomingBacktracks: incomingBacktracks)
+        if outcome.response.isRejected {
+            // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo).
+            throw CatalogAccessError.importRefused
         }
-        logger.info("importSelected — backtracks: \(incomingBacktracks.count) selected, \(backtracksMerged) merged")
+        let notSavedToDevice: Bool
+        if case .nonSalvato = outcome.response {
+            notSavedToDevice = true
+        } else {
+            notSavedToDevice = false
+        }
+        logger.info("importSelected — \(songsToAdd.count) songs (\(songsDuplicated) duplicated)")
+        logger.info("importSelected — \(selectedSetlists.count) setlists")
+        logger.info("importSelected — backtracks: \(incomingBacktracks.count) selected, \(outcome.backtracksMerged) merged")
 
-        // Audio
+        // Audio — A443 (par. 2.6): la cartella delle basi si legge sul filo principale, dalla cartella dei dati scelta
+        // una volta sola nel caricamento, e si passa dentro il Task.detached.
         var audioFilesImported = 0
-        if includeAudio, let dir = extractDir {
+        let backtracksFolder = await MainActor.run { store.backtracksFolderURL }
+        if includeAudio, let dir = extractDir, let btDst = backtracksFolder {
             audioFilesImported = await Task.detached(priority: .utility) {
                 let btSrc = dir.appendingPathComponent("backtracks", isDirectory: true)
-                let btDst = resolveBacktracksURL()
                 try? FileManager.default.createDirectory(at: btDst, withIntermediateDirectories: true)
                 var count = 0
                 for entry in selectedEntries {
@@ -285,25 +321,25 @@ enum QBeatsBackupManager {
             }.value
         }
 
-        // Cleanup
-        if let dir = extractDir {
-            try? FileManager.default.removeItem(at: dir)
-            logger.info("importSelected — temp dir cleaned")
-        }
+        // Cleanup: nel `defer` in testa (A443).
 
         return ImportResult(
             settingsImported: settingsImported,
             songsImported: songsToAdd.count,
             songsDuplicated: songsDuplicated,
             setlistsImported: selectedSetlists.count,
-            audioFilesImported: audioFilesImported
+            audioFilesImported: audioFilesImported,
+            notSavedToDevice: notSavedToDevice
         )
     }
 
     // MARK: - Utilities
 
-    static func estimatedAudioSize(for songs: [Song]) -> Int64 {
-        let base = resolveBacktracksURL()
+    /// A443 (par. 2.6) — la cartella delle basi dalla cartella dei dati scelta nel caricamento: prima della fine del
+    /// caricamento non c'e', e la stima e' 0.
+    @MainActor
+    static func estimatedAudioSize(for songs: [Song], store: QBeatsStore) -> Int64 {
+        guard let base = store.backtracksFolderURL else { return 0 }
         return songs.compactMap(\.backtrackFilename).reduce(0) { total, filename in
             let size = (try? FileManager.default
                 .attributesOfItem(atPath: base.appendingPathComponent(filename).path)[.size] as? Int64) ?? 0
@@ -312,10 +348,6 @@ enum QBeatsBackupManager {
     }
 
     // MARK: - Private
-
-    private static func resolveBacktracksURL() -> URL {
-        QBeatsStore.backtrackBaseURL()
-    }
 
     private static func makeEncoder() -> JSONEncoder {
         let e = JSONEncoder()

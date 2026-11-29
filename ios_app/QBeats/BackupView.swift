@@ -18,7 +18,7 @@ struct BackupView: View {
     private var estimatedAudioSize: Int64 {
         guard includeAudio else { return 0 }
         let selected = store.songs.filter { selectedSongIDs.contains($0.id) }
-        return QBeatsBackupManager.estimatedAudioSize(for: selected)
+        return QBeatsBackupManager.estimatedAudioSize(for: selected, store: store)
     }
 
     private var canExport: Bool {

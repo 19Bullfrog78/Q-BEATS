@@ -141,8 +141,12 @@ struct SongListView: View {
     private func addSong() {
         let new = Song.makeDefault()
         Task { @MainActor in
-            await store.addSong(new)
-            path.append(new.id)
+            // A443 (28/11/2026, par. 2.10) — l'editor si apre solo se il negozio non ha rifiutato la canzone
+            // (rifiutata: la libreria non e' caricata, e l'avviso lo dice).
+            let response = await store.addSong(new)
+            if !response.isRejected {
+                path.append(new.id)
+            }
         }
     }
 

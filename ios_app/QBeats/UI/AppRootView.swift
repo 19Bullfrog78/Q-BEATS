@@ -54,6 +54,11 @@ struct AppRootView: View {
                 }
             }
         }
+        // A443 (28/11/2026, par. 2.8) — il solo presentatore degli avvisi del catalogo, sopra le schermate; sa se
+        // la schermata e' Q-Live (sul palco nessun avviso del negozio). Legge `screen`, non tocca i blocchi qui sotto.
+        .background {
+            CatalogAlertPresenter(queue: QBeatsStore.shared.alerts, inQLive: screen == .qLive)
+        }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
         }
@@ -83,5 +88,39 @@ struct AppRootView: View {
             }
             previousScreen = newScreen
         }
+    }
+}
+
+/// A443 · FASE 1, MANDATO 1 (28/11/2026, par. 2.8) — il presentatore degli avvisi del catalogo. Mostra il primo della
+/// fila (`CatalogAlertQueue.visible`: niente durante un tentativo, col foglio dell'import aperto o in Q-Live), un
+/// avviso per volta legato al suo identificativo: la vista che porta l'alert cambia identita' (`.id`) a ogni avviso,
+/// cosi' fra un avviso e il successivo la presentazione si spegne e si riaccende. Il Binding non toglie mai niente
+/// dalla fila: un avviso esce solo nell'azione di «OK», col suo identificativo. Le condizioni dello schermo arrivano
+/// alla fila dai valori nuovi (`onChange` con il valore che riceve, `onReceive` dal publisher del foglio), non da
+/// valori catturati. Che SwiftUI mostri un alert da questa vista sotto la copertura del Debug o sotto un foglio, e il
+/// secondo avviso subito dopo l'«OK» del primo, e' non misurato: sono scene della prova sul telefono.
+private struct CatalogAlertPresenter: View {
+    @ObservedObject var queue: CatalogAlertQueue
+    let inQLive: Bool
+
+    var body: some View {
+        alertHost
+            .onAppear { queue.setInQLive(inQLive) }
+            .onChange(of: inQLive) { newValue in queue.setInQLive(newValue) }
+            .onReceive(ImportSheetPresence.shared.$isOpen) { isOpen in queue.setImportSheetOpen(isOpen) }
+    }
+
+    private var alertHost: some View {
+        let shown = queue.visible
+        return Color.clear
+            .frame(width: 0, height: 0)
+            .alert(shown?.title ?? "",
+                   isPresented: Binding(get: { shown != nil }, set: { _ in }),
+                   presenting: shown) { item in
+                Button(CatalogText.okButton) { queue.confirm(item.id) }
+            } message: { item in
+                Text(item.message)
+            }
+            .id(shown?.id)
     }
 }

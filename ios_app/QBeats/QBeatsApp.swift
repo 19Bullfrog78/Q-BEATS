@@ -17,13 +17,9 @@ struct QBeatsApp: App {
             AppRootView()
                 .environmentObject(audioEngine)
                 .task {
-                    do {
-                        try await QBeatsStore.shared.load()
-                    } catch {
-                        os_log("[QBeatsApp] QBeatsStore.load failed: %{public}@",
-                               log: .default, type: .error,
-                               error.localizedDescription)
-                    }
+                    // A443 (28/11/2026, par. 2.4) — il caricamento non lancia piu': l'esito lo tiene il negozio, che
+                    // con un file che non si legge non salva e lo dice (L1/L2); la riga di registro e' la sua.
+                    await QBeatsStore.shared.load()
                 }
                 .sheet(isPresented: $importSheet.isOpen) {
                     if let manifest = pendingImportManifest {
@@ -84,8 +80,10 @@ struct QBeatsApp: App {
             switch newPhase {
             case .background:
                 AudioEngine.shared.sceneEnteredBackground(clickPlaying: AudioEngine.shared.isPlaying)
+                QBeatsStore.shared.sceneEnteredBackground()
             case .active:
                 AudioEngine.shared.sceneBecameActive()
+                QBeatsStore.shared.sceneBecameActive()
             default: break
             }
         }
