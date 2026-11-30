@@ -78,6 +78,43 @@ add_executable(assert_false_probe
 )
 target_include_directories(assert_false_probe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
+# A445, parte 2 — il dominio del motore (EngineDomain.h): le guardie del DSP, il costruttore, la porta della mappa
+# del tempo, il sequencer MIDI (le guardie e l'uguaglianza con processBuffer di prima) e la guardia in testa con
+# la soglia. Cinque eseguibili, uno per tema: i banchi di core_engine si fermano al primo assert, e cosi' una
+# rottura cade nel suo eseguibile.
+add_executable(test_engine_domain_dsp
+    tests/test_engine_domain_dsp.cpp
+    MetronomeDSP.cpp
+    beat_tracker/TempoMap.cpp
+)
+target_include_directories(test_engine_domain_dsp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_domain_costruttore
+    tests/test_engine_domain_costruttore.cpp
+    MetronomeDSP.cpp
+    beat_tracker/TempoMap.cpp
+)
+target_include_directories(test_engine_domain_costruttore PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_domain_mappa
+    tests/test_engine_domain_mappa.cpp
+    MetronomeDSP.cpp
+    beat_tracker/TempoMap.cpp
+)
+target_include_directories(test_engine_domain_mappa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_domain_sequencer
+    tests/test_engine_domain_sequencer.cpp
+    MIDISequencer.cpp
+)
+target_include_directories(test_engine_domain_sequencer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_domain_sequencer_testa
+    tests/test_engine_domain_sequencer_testa.cpp
+    MIDISequencer.cpp
+)
+target_include_directories(test_engine_domain_sequencer_testa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
 enable_testing()
 add_test(NAME metronome_dsp_tests COMMAND metronome_dsp_tests)
 add_test(NAME test_midi_sequencer COMMAND test_midi_sequencer)
@@ -95,3 +132,19 @@ add_test(NAME test_pending_beat_never_past COMMAND test_pending_beat_never_past)
 add_test(NAME test_assert_false_turns_red
     COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:assert_false_probe>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/expect_assert_failure.cmake)
+
+# A445, parte 2 — i cinque banchi del dominio del motore. Ognuno ha un tempo massimo (la proprieta' TIMEOUT di un
+# test di CTest, in secondi: https://cmake.org/cmake/help/latest/prop_test/TIMEOUT.html): un ciclo che non finisce
+# deve diventare un rosso, non una CI appesa. Il valore e il perche' sono nel referto di A445 parte 2.
+add_test(NAME test_engine_domain_dsp COMMAND test_engine_domain_dsp)
+add_test(NAME test_engine_domain_costruttore COMMAND test_engine_domain_costruttore)
+add_test(NAME test_engine_domain_mappa COMMAND test_engine_domain_mappa)
+add_test(NAME test_engine_domain_sequencer COMMAND test_engine_domain_sequencer)
+add_test(NAME test_engine_domain_sequencer_testa COMMAND test_engine_domain_sequencer_testa)
+set_tests_properties(
+    test_engine_domain_dsp
+    test_engine_domain_costruttore
+    test_engine_domain_mappa
+    test_engine_domain_sequencer
+    test_engine_domain_sequencer_testa
+    PROPERTIES TIMEOUT 120)

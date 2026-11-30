@@ -177,10 +177,23 @@ private struct SongCard: View {
                     .font(.custom("Inter-SemiBold", size: 17 * sf))
                     .tracking(-0.2 * sf)
                     .foregroundColor(QStageTheme.text)
-                Text(meta)
+                // A445 (29/11/2026; mandato A445, par. 2.5; CD006 _3, 3.3; il foglio, E1) — una canzone fuori
+                // dall'ammissibile: al posto della riga di oggi «Unavailable: <la prima violazione>», col triangolo, in ambra
+                // (`QStageTheme.amber` = #f5b820). La canzone si apre e si cancella come le altre.
+                if let first = SectionAdmissibility.summary(of: song)?.first {
+                    HStack(spacing: 6 * sf) {
+                        Image(systemName: "exclamationmark.triangle")
+                        Text(AdmissibilityText.listLine(first))
+                            .tracking(0.3 * sf)
+                    }
                     .font(.jbMono(.medium, size: 11 * sf))
-                    .tracking(0.3 * sf)
-                    .foregroundColor(QStageTheme.text2)
+                    .foregroundColor(QStageTheme.amber)
+                } else {
+                    Text(meta)
+                        .font(.jbMono(.medium, size: 11 * sf))
+                        .tracking(0.3 * sf)
+                        .foregroundColor(QStageTheme.text2)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -198,9 +211,13 @@ private struct SongCard: View {
         let n = song.sections.count
         let sec = "\(n) \(n == 1 ? "section" : "sections")"
         guard !song.sections.isEmpty else { return sec }
-        let bpms = song.sections.map { Int($0.bpm.rounded()) }
+        // A445 (par. 2.7) — prima `Int($0.bpm.rounded())`, che con un tempo oltre il campo di `Int` (1e19) fermava l'app
+        // a ogni apertura della lista; ora il valore arrotondato si scrive con `ScreenNumber`, uguale a prima per ogni
+        // valore ammesso (e la lista mostra questa riga solo per le canzoni ammesse).
+        let bpms = song.sections.map { $0.bpm.rounded() }
         let lo = bpms.min()!, hi = bpms.max()!
-        let bpm = (lo == hi) ? "\(lo) BPM" : "\(lo)–\(hi) BPM"
+        let loText = ScreenNumber.text(lo, .rounded), hiText = ScreenNumber.text(hi, .rounded)
+        let bpm = (lo == hi) ? "\(loText) BPM" : "\(loText)–\(hiText) BPM"
         let metros = Set(song.sections.map { "\($0.beatsPerBar)/\($0.beatUnit)" })
         let first = song.sections[0]
         let metro = (metros.count == 1) ? metros.first! : "\(first.beatsPerBar)/\(first.beatUnit)"

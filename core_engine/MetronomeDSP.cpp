@@ -1,9 +1,13 @@
 #include "MetronomeDSP.h"
+#include "EngineDomain.h"
 #include <cmath>
 
+// A445 (parte 2, par. 2.3) — il costruttore non può «rifiutare» e il motore deve nascere comunque sano: una
+// frequenza fuori dal dominio del motore (EngineDomain.h) diventa 48000, un tempo fuori dominio diventa 120
+// (anche il tempo armato, _pendingBPM). Dentro il dominio i due valori entrano come sono. Solo confronti.
 MetronomeDSP::MetronomeDSP(double sampleRate, double bpm)
-    : _sampleRate(sampleRate)
-    , _bpm(bpm)
+    : _sampleRate(engine_domain::sampleRateOrFallback(sampleRate))
+    , _bpm(engine_domain::tempoOrFallback(bpm))
     , _beatsPerBar(4)
     , _currentBeatInBar(0)
     , _pendingBeatIdx(0)
@@ -19,7 +23,7 @@ MetronomeDSP::MetronomeDSP(double sampleRate, double bpm)
     , _pendingMultiplier(1)
     , _pendingSwingRatio(0.5)
     , _subdivDirty(false)
-    , _pendingBPM(bpm)
+    , _pendingBPM(engine_domain::tempoOrFallback(bpm))
     , _bpmChangeDirty(false)
     // Strada A — nuovi pending paralleli a _pendingBPM / _bpmChangeDirty.
     // _pendingBeatsPerBar(4) coerente con _beatsPerBar(4) di default
@@ -45,7 +49,13 @@ void MetronomeDSP::setBPM(double bpm) {
     // fondo scriveva _bpm comunque, e dal buffer dopo la durata del battito non era più un numero di campioni
     // (infinita, negativa o NaN): i battiti non uscivano più. La forma «!(…)» rifiuta anche NaN.
     // Real-time: una classificazione (std::isfinite) e un confronto di un double; su audioQueue.
-    if (!(std::isfinite(bpm) && bpm > 0.0)) return;
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2 e 2.8). Qui sopra «Il dominio è un numero
+    // finito maggiore di zero» e «una classificazione (std::isfinite) e un confronto» non valgono più: il
+    // dominio è quello del motore, 20…999 BPM estremi compresi (EngineDomain.h: il tetto di Link, perché un
+    // Follower segue il tempo di Link anche oltre il 500 delle canzoni). Un tempo finito ma sotto 20 o sopra 999
+    // prima passava (BUGS, TD-valori-finiti-enormi-passano-le-guardie-del-dsp): ora è rifiutato come lo zero, i
+    // negativi, NaN e gli infiniti, senza scrivere nessun campo. Real-time: due confronti di un double.
+    if (!engine_domain::isTempoInDomain(bpm)) return;
     // FIX-B hardening — il path IMMEDIATO (tempo-callback Link sul Follower,
     // AudioEngine:432) cambiava l'unità di misura del tempo senza ri-scalare
     // il mark pendente: la prima correzione successiva leggeva la distanza
@@ -76,6 +86,11 @@ void MetronomeDSP::setBPM(double bpm) {
 }
 
 void MetronomeDSP::setSampleRate(double sr) {
+    // A445 (parte 2, par. 2.2) — il DSP rifiuta una frequenza fuori dal dominio del motore (EngineDomain.h:
+    // 1000…1000000 Hz) senza scrivere niente: prima qui non c'era nessuna guardia, e con una frequenza nulla,
+    // negativa o non finita la durata del battito non era più un numero di campioni (referto A440, par. 8 d).
+    // Real-time: due confronti di un double; con NaN sono falsi, quindi NaN è rifiutato.
+    if (!engine_domain::isSampleRateInDomain(sr)) return;
     _sampleRate = sr;
 }
 
@@ -84,7 +99,11 @@ void MetronomeDSP::scheduleBPMChange(double newBPM) {
     // dominio diventerebbe _bpm al primo battito con etichetta 0 (lo scambio in processBuffer), e da lì i
     // battiti non uscirebbero più. La chiamata rifiutata non scrive né il valore né il segno: un tempo sano
     // armato prima resta armato. Real-time: una classificazione e un confronto; su audioQueue.
-    if (!(std::isfinite(newBPM) && newBPM > 0.0)) return;
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2 e 2.8). Qui sopra «(un numero finito maggiore
+    // di zero)» e «una classificazione e un confronto» non valgono più: il dominio è lo stesso di setBPM oggi,
+    // 20…999 BPM (EngineDomain.h). Resta vero il resto: la chiamata rifiutata non scrive né il valore né il
+    // segno, e un tempo sano armato prima resta armato. Real-time: due confronti di un double.
+    if (!engine_domain::isTempoInDomain(newBPM)) return;
     _pendingBPM = newBPM;
     _bpmChangeDirty.store(true, std::memory_order_release);
 }
@@ -105,6 +124,18 @@ bool MetronomeDSP::setTempoMap(const TempoMap& map) {
     if (!map.isValid()) return false;
     if (map.sourceSampleRate() != _sampleRate) return false;
     if (map.size() > TempoMap::kMaxPoints) return false;  // difensivo (già garantito da make)
+    // A445 (seguito 1 del mandato della parte 2, par. 1.3) — LA PORTA DEL MOTORE: una mappa con un punto fuori
+    // dal dominio del tempo (EngineDomain.h: 20…999 BPM) non entra. La mappa resta un dato valido com'è oggi
+    // (TempoMap::isValidSeries vuole solo un tempo finito maggiore di zero: lo usano anche il lettore del JSON e
+    // l'analizzatore); è il motore che decide che cosa accetta, come per gli altri ingressi. Così processBuffer,
+    // che in adattivo scrive _bpm dalla mappa senza passare da setBPM, legge solo punti fra 20 e 999. Il ciclo
+    // sta prima di ogni scrittura e prima della guardia anti-flip qui sotto: la chiamata rifiutata non cambia
+    // niente, l'adattivo resta com'era. Fuori dal render (setter non-RT, su audioQueue): solo letture e
+    // confronti, al più kMaxPoints giri, nessuna allocazione.
+    const std::vector<TempoPoint>& mapPoints = map.points();
+    for (size_t i = 0; i < mapPoints.size(); ++i) {
+        if (!engine_domain::isTempoInDomain(mapPoints[i].bpm)) return false;
+    }
 
     // Guardia anti-flip sul CONTATORE RT, non wall-clock: l'orologio non sa
     // se il thread RT ha davvero girato nel frattempo (media-services reset,
@@ -145,6 +176,12 @@ void MetronomeDSP::clearTempoMap() {
 // viene applicato a _beatsPerBar nell'exchange di processBuffer quando
 // _currentBeatInBar == 0 (sample-accurate, race-free).
 void MetronomeDSP::scheduleBeatsPerBarChange(uint32_t bpb) {
+    // A445 (parte 2, par. 2.2) — il DSP rifiuta un metro fuori dal dominio del motore (EngineDomain.h: 1…16
+    // battiti) senza scrivere né il valore né il segno: un metro sano armato prima resta armato. Prima qui non
+    // c'era nessuna guardia: un metro 0 armato diventava _beatsPerBar al primo «uno» e il battito dopo faceva
+    // il resto per zero; un metro sopra 16 portava la lettura degli accenti fuori dal vettore (referto A440,
+    // par. 8 e). Real-time: due confronti di un intero.
+    if (!engine_domain::isBeatsPerBarInDomain(bpb)) return;
     _pendingBeatsPerBar = bpb;
     _bpbChangeDirty.store(true, std::memory_order_release);
 }
@@ -187,7 +224,9 @@ void MetronomeDSP::cancelPendingSubdivision() {
 // downbeat di transizione non esistono BeatEvent della sezione
 // precedente da pubblicare, quindi nessun effetto udibile.
 void MetronomeDSP::scheduleAccentPatternChange(const uint8_t* pattern, uint32_t length) {
-    if (length == 0 || length > 16) return;
+    // A445 — il 16 che era scritto qui è la lunghezza dei due vettori degli accenti: ora si legge da
+    // EngineDomain.h (kMaxBeatsPerBar). La condizione è quella di prima.
+    if (length == 0 || length > engine_domain::kMaxBeatsPerBar) return;
     std::memcpy(_pendingPattern, pattern, length);
     _pendingPatternLength = (uint8_t)length;
     _patternDirty.store(true, std::memory_order_release);
@@ -216,14 +255,20 @@ void MetronomeDSP::setMuted(bool muted) {
 }
 
 void MetronomeDSP::setBeatsPerBar(uint32_t beatsPerBar) {
+    // A445 (parte 2, par. 2.2) — la guardia PRIMA di ogni scrittura: con un metro fuori dal dominio del motore
+    // (EngineDomain.h: 1…16 battiti) la chiamata esce senza scrivere nessun campo, quindi anche la posizione
+    // nella battuta (_currentBeatInBar) e il motivo degli accenti restano com'erano. Prima il metro e la
+    // posizione si scrivevano comunque, e la condizione «fra 1 e 16» proteggeva solo il motivo: con 0 il battito
+    // dopo faceva il resto per zero, con 17 o più la lettura degli accenti usciva dal vettore (referto A440,
+    // par. 8 e). Dentro il dominio le scritture sono quelle di prima, nello stesso ordine (la condizione sul
+    // motivo, ora sempre vera, non c'è più). Real-time: due confronti di un intero.
+    if (!engine_domain::isBeatsPerBarInDomain(beatsPerBar)) return;
     _beatsPerBar      = beatsPerBar;
     _currentBeatInBar = 0;
-    if (beatsPerBar > 0 && beatsPerBar <= 16) {
-        std::memset(_pendingPattern, 0, beatsPerBar);
-        _pendingPattern[0]    = 1;
-        _pendingPatternLength = (uint8_t)beatsPerBar;
-        _patternDirty.store(true, std::memory_order_release);
-    }
+    std::memset(_pendingPattern, 0, beatsPerBar);
+    _pendingPattern[0]    = 1;
+    _pendingPatternLength = (uint8_t)beatsPerBar;
+    _patternDirty.store(true, std::memory_order_release);
 }
 
 void MetronomeDSP::setSubdivision(uint8_t multiplier, double swingRatio) {
@@ -242,7 +287,8 @@ double MetronomeDSP::subdivIntervalForPhase(double spb, bool phase) const {
 }
 
 void MetronomeDSP::setAccentPattern(const uint8_t* pattern, uint32_t length) {
-    if (length == 0 || length != _beatsPerBar || length > 16) return;
+    // A445 — come in scheduleAccentPatternChange: il 16 si legge da EngineDomain.h. La condizione è quella di prima.
+    if (length == 0 || length != _beatsPerBar || length > engine_domain::kMaxBeatsPerBar) return;
     std::memcpy(_pendingPattern, pattern, length);
     _pendingPatternLength = (uint8_t)length;
     _patternDirty.store(true, std::memory_order_release);
@@ -265,7 +311,12 @@ void MetronomeDSP::resetForStart(double startBeat) {
     // senza scrivere nessun campo: prima il cursore nasceva dalla conversione di un double negativo o non
     // finito in un intero senza segno (non definita), e l'origine e il battito in attesa prendevano il valore.
     // Real-time: una classificazione (std::isfinite) e un confronto di un double; su audioQueue.
-    if (!(std::isfinite(startBeat) && startBeat >= 0.0)) return;
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2 e 2.8; seguito 1, par. 1.1). Qui sopra «Il
+    // dominio è un numero finito maggiore o uguale a zero» e «una classificazione (std::isfinite) e un confronto»
+    // non valgono più: il dominio di A432 ha in più un tetto, 0…1e11 (EngineDomain.h). Un battito finito ma
+    // enorme prima passava e la conversione del cursore qui sotto usciva dal campo dell'intero (non definita):
+    // ora è rifiutato come i negativi, NaN e gli infiniti. Real-time: due confronti di un double.
+    if (!engine_domain::isDspBeatInDomain(startBeat)) return;
     // Fresh play: fissa la phase origin e azzera il contatore di battuta.
     // Primo click al sample corrispondente a _startAbsoluteBeat (downbeat).
     _startAbsoluteBeat      = startBeat;
@@ -302,7 +353,11 @@ void MetronomeDSP::setBeatPosition(double beatPosition) {
     // A432 (parte 2b) — lo stesso dominio di resetForStart (un numero finito maggiore o uguale a zero): la
     // chiamata rifiutata esce senza scrivere nessun campo; prima il cursore qui sotto nasceva dalla conversione
     // non definita di un double negativo o non finito. Real-time: una classificazione e un confronto.
-    if (!(std::isfinite(beatPosition) && beatPosition >= 0.0)) return;
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2 e 2.8; seguito 1, par. 1.1). Qui sopra «(un
+    // numero finito maggiore o uguale a zero)» e «una classificazione e un confronto» non valgono più: il
+    // dominio è lo stesso di resetForStart oggi, 0…1e11 (EngineDomain.h); un battito finito ma enorme non entra
+    // più. Real-time: due confronti di un double.
+    if (!engine_domain::isDspBeatInDomain(beatPosition)) return;
     double spb              = (_sampleRate * 60.0) / _bpm;
     _absoluteSamplePosition = (uint64_t)std::round(beatPosition * spb);
     double epsilon          = 0.5 / _sampleRate * (_bpm / 60.0);
@@ -364,7 +419,11 @@ void MetronomeDSP::setBeatPositionTimeOnly(double beatPosition) {
     // par. 3.7): un numero finito maggiore o uguale a zero. «beatPosition < 0.0» lasciava passare NaN e
     // +infinito, che arrivavano al cast qui sotto e all'identità del battito in attesa. I battiti negativi di
     // Link restano rifiutati come prima. Real-time: una classificazione e un confronto di un double.
-    if (!(std::isfinite(beatPosition) && beatPosition >= 0.0)) return;
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2 e 2.8; seguito 1, par. 1.1). Qui sopra «un
+    // numero finito maggiore o uguale a zero» e «una classificazione e un confronto di un double» non valgono
+    // più: il dominio è 0…1e11 (EngineDomain.h), lo stesso delle altre due guardie del battito; un battito finito
+    // ma enorme non entra più. Real-time: due confronti di un double.
+    if (!engine_domain::isDspBeatInDomain(beatPosition)) return;
 
     double spb              = (_sampleRate * 60.0) / _bpm;
 

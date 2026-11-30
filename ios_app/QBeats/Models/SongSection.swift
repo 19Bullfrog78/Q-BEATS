@@ -68,8 +68,11 @@ extension SongSection {
         )
     }
 
+    // A445 (29/11/2026; mandato A445, par. 2.1) — una sezione fuori dall'ammissibile (SectionAdmissibility) non
+    // suona: non conta nei minuti, come le canzoni mancanti, e la durata e' 0. Prima di A445 con bpm 0 il conto rendeva
+    // infinito (60 / 0).
     var estimatedDurationSeconds: Double {
-        guard repetitions > 0 else { return 0 }
+        guard SectionAdmissibility.isAdmissible(self), repetitions > 0 else { return 0 }
         return (60.0 / bpm) * Double(beatsPerBar) * Double(repetitions)
     }
 }

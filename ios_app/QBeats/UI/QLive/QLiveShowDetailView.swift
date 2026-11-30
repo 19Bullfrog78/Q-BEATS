@@ -41,6 +41,14 @@ import os
 // canzoni cancellate», due stati altrimenti identici a schermo. Il badge del misto resta in
 // Q-Stage. Semantica di N = RISOLTO (decisione referee D3, A53): questa vista e la lista
 // (`QLiveShowsView.showMeta`) contano entrambe i risolti.
+// ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.6 e 2.10; Mauro 29/11 D5 punto 138 A; domanda 142). Qui sopra
+// «SKIP silenzioso delle orfane», «NESSUN conteggio a schermo — il conteggio «N unavailable» vive SOLO nel caso
+// tutto-orfano» e «N = RISOLTO» vanno letti cosi' da A445: le mancanti si saltano ancora (gli orfani sono del mandato 5);
+// una canzone presente ma fuori dall'ammissibile resta al suo posto, spenta (numero e nome all'opacita' .4 del «disabled»),
+// col triangolo ambra e «Unavailable» al posto di «640 · 4/4», e non suona; i risolti sono le canzoni che suonano (solo le
+// ammesse, `QBeatsStore.resolve`); «N unavailable» conta le mancanti PIU' le non ammesse e compare quando nessuna canzone
+// suona (`ShowResolution.detailHeadline`). Le righe vengono da `QBeatsStore.detailRows(for:)`; il numero e' la posizione
+// fra le righe mostrate.
 //
 // ⚠️ Tag-rail «R1-pending SOLO LAYOUT»: nessun modello dati tag esiste oggi (stesso stato di
 // `isPick` in QLiveShowsView). Lo spazio del rail è riservato (`.crail`, larghezza fissa) ma
@@ -519,16 +527,15 @@ struct QLiveShowDetailView: View {
     // `.mt` (show con risolti) / `.mt.a` (tutto-orfano). Assente per setlist genuinamente
     // vuota: §markup Frame F porta un `.dhead` col solo `.dhrow`, nessuna riga meta.
     // D3 (A53): N = canzoni RISOLTE, non `songIDs` grezzi.
+    // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.6; domanda 142). Qui sopra «N = canzoni RISOLTE» vale per la
+    // testata con canzoni che suonano (i risolti sono ora le sole ammesse); con nessuna canzone che suona la testata e'
+    // «0 playable · N unavailable» con N = mancanti + non ammesse. La regola, con le stesse stringhe di prima, sta in
+    // Models/ShowResolution.swift (`detailHeadline`, per il banco).
     private func metaText(_ resolved: (songs: [Song], missingIDs: [UUID])) -> String? {
-        guard !setlist.songIDs.isEmpty else { return nil }
-        if resolved.songs.isEmpty {
-            return "0 playable · \(resolved.missingIDs.count) unavailable"
-        }
-        let count = resolved.songs.count
-        let songs = "\(count) \(count == 1 ? "song" : "songs")"
-        let minutes = Int((store.estimatedDuration(for: setlist) / 60).rounded())
-        guard minutes > 0 else { return songs }
-        return "\(songs) · \(minutes) min"   // · = MIDDLE DOT U+00B7 (verbatim dal freeze)
+        ShowResolution.detailHeadline(songIDsCount: setlist.songIDs.count,
+                                      playable: resolved.songs.count,
+                                      unavailable: store.unavailableCount(for: setlist),
+                                      minutes: { Int((store.estimatedDuration(for: setlist) / 60).rounded()) })
     }
 
     // MARK: - Corpo — songlist scorrevole, o una delle due empty-state già costruite.
@@ -538,21 +545,28 @@ struct QLiveShowDetailView: View {
         if setlist.songIDs.isEmpty {
             ThisShowIsEmptyState()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if resolved.songs.isEmpty {
+        } else if resolved.songs.isEmpty
+                    && !ShowResolution.showsDimmedListWhenNothingPlays(rows: store.detailRows(for: setlist)) {
+            // A445 (par. 2.6) — solo se sono TUTTE mancanti: con almeno una presente e non ammessa la scritta di
+            // NoPlayableSongsEmptyState («Every song in this show was deleted from the catalog...») sarebbe falsa, e si
+            // mostra la lista con le righe spente.
             NoPlayableSongsEmptyState()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            songList(resolved.songs)
+            songList(store.detailRows(for: setlist))
         }
     }
 
     // `.songlist` (§CSS :252): padding 2px 16px 0, gap 2. `overflow` derogato da LIBRO:342
     // (scorre); padding e gap NO.
-    private func songList(_ songs: [Song]) -> some View {
+    // A445 (par. 2.6) — le righe del dettaglio (`QBeatsStore.detailRows`): in ordine, le non ammesse al loro posto, le
+    // mancanti saltate; il numero e' la posizione fra le righe mostrate. Prima la lista prendeva `resolve(...).songs`, con
+    // l'id della canzone come identita' della riga; ora l'identita' e' il numero.
+    private func songList(_ rows: [ShowDetailRow]) -> some View {
         ScrollView {
             LazyVStack(spacing: 2) {
-                ForEach(Array(songs.enumerated()), id: \.element.id) { index, song in
-                    songRow(index: index + 1, song: song)
+                ForEach(rows) { row in
+                    songRow(row)
                 }
             }
             .padding(.horizontal, 16)
@@ -565,15 +579,22 @@ struct QLiveShowDetailView: View {
     // `.crail` → SEMPRE trasparente (vedi nota di testa). `.nm` è `flex:1` nel freeze: qui
     // `.frame(maxWidth:.infinity, alignment:.leading)`, NON uno `Spacer`, così il divario col
     // blocco `.met` resta esattamente il gap 12 anche quando il nome tronca.
-    private func songRow(index: Int, song: Song) -> some View {
+    // A445 (par. 2.6; CD006 _3, 3.3; il foglio, E3; 138 · A) — una riga non ammessa: numero e nome all'opacita' .4 del
+    // «disabled» del Design System (lo stesso valore del tasto START spento, `startButton`), e a destra, al posto di
+    // «640 · 4/4», il triangolo ambra e «Unavailable», accesi, in JetBrains Mono 12 (`QStageTheme.amber` = #f5b820). La riga
+    // non ha gesti, come prima. Il tempo delle righe ammesse con `ScreenNumber` (arrotondato come prima).
+    private func songRow(_ row: ShowDetailRow) -> some View {
+        let song = row.song
         let section = song.sections.first
+        let dim: Double = row.isAdmissible ? 1.0 : 0.4   // token DS --disabled: 0.4
         return HStack(spacing: 12) {
             Color.clear
                 .frame(width: 4)
-            Text("\(index)")
+            Text("\(row.number)")
                 .font(.jbMono(.bold, size: 12))
                 .foregroundColor(QLiveTheme.accent)
                 .frame(width: 18, alignment: .trailing)
+                .opacity(dim)
             // `.songrow .nm` (§CSS :257): 16pt, weight 600, tracking −0.2, white .9 — e
             // font-family ereditata da `body{font-family:'Inter'}` (:129), che `.nm` non
             // sovrascrive mentre i suoi fratelli `.idx`/`.met`/`.stag`/`.warn` dichiarano
@@ -588,8 +609,17 @@ struct QLiveShowDetailView: View {
                 .foregroundColor(.white.opacity(0.9))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let section {
-                Text("\(Int(section.bpm.rounded())) · \(section.beatsPerBar)/\(section.beatUnit)")
+                .opacity(dim)
+            if !row.isAdmissible {
+                HStack(spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle")
+                    Text(AdmissibilityText.unavailable)
+                }
+                .font(.jbMono(.regular, size: 12))
+                .foregroundColor(QStageTheme.amber)
+                .lineLimit(1)
+            } else if let section {
+                Text("\(ScreenNumber.text(section.bpm, .rounded)) · \(section.beatsPerBar)/\(section.beatUnit)")
                     .font(.jbMono(.regular, size: 12))
                     .tracking(0.3)
                     .foregroundColor(.white.opacity(0.7))

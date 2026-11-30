@@ -6,6 +6,7 @@
 #include <limits>
 #include <vector>
 #include "beat_tracker/TempoMap.h"
+#include "EngineDomain.h"
 
 struct BeatEvent {
     uint32_t offset;
@@ -53,6 +54,10 @@ public:
     // RT ha davvero girato — media-services reset/backgrounding, §6; il
     // contatore sì). Su successo: copia nello slot INATTIVO + flip atomico +
     // adaptive ON + cancelPendingBPM() (anti-stantio, ratifica 03/07).
+    // ⚠️ CORRETTO A445 (30/11/2026; seguito 1 del mandato A445 parte 2, par. 1.3). All'elenco dei rifiuti qui
+    // sopra se ne aggiunge uno: una mappa con un punto fuori dal dominio del tempo del motore (EngineDomain.h:
+    // 20…999 BPM) rende false senza cambiare niente (l'adattivo resta com'era). È la porta del motore: la mappa
+    // resta un dato valido com'è oggi (TempoMap::isValidSeries), ma in _bpm non entra un tempo fuori dominio.
     bool setTempoMap(const TempoMap& map);
 
     // non-RT. Adaptive OFF + cancelPendingBPM() (ri-armo pulito del path
@@ -157,6 +162,18 @@ public:
     // vogliono un tempo e una frequenza finiti maggiori di zero (l'app crea il DSP a 120 e
     // sceglie la frequenza con SampleRateDecision). Dentro il dominio ogni scrittura del
     // battito in attesa lo lascia col campione arrotondato sul cursore o dopo:
+    // ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2, 2.3 e 2.8; seguito 1, par. 1.1 e 1.3). Nelle
+    // righe qui sopra tre cose non valgono più. (1) «un tempo finito maggiore di zero e un battito finito maggiore
+    // o uguale a zero»: il dominio è quello del motore, scritto in un posto solo (core_engine/EngineDomain.h): il
+    // tempo 20…999 BPM, il battito 0…1e11, la frequenza 1000…1000000 Hz, il metro 1…16 battiti, estremi compresi.
+    // (2) «Il costruttore e setSampleRate NON hanno guardia»: setSampleRate ignora una frequenza fuori dominio, e
+    // il costruttore, che non può rifiutare, mette 48000 al posto di una frequenza fuori dominio e 120 al posto di
+    // un tempo fuori dominio, ognuno per conto suo (l'altro valore, se è nel dominio, entra com'è).
+    // (3) L'elenco delle guardie ha in più setBeatsPerBar e scheduleBeatsPerBarChange, che ignorano un
+    // metro fuori dominio (setBeatsPerBar prima di ogni scrittura: anche la posizione nella battuta resta
+    // com'era), e setTempoMap, che non fa entrare una mappa con un punto fuori dal dominio del tempo. Resta vero
+    // il resto: la chiamata rifiutata non scrive nessun campo; e l'elenco delle scritture che lasciano il battito
+    // in attesa sul cursore o dopo, che continua qui sotto:
     // - il costruttore: campione e cursore a 0;
     // - resetForStart: il cursore è l'arrotondamento del campione;
     // - setAbsolutePositionForTesting: il primo battito della griglia non prima del cursore;
@@ -212,8 +229,10 @@ private:
     double   _startAbsoluteBeat;
 
     // Double buffer accent pattern (thread safety: RT legge, audioQueue scrive)
-    uint8_t           _accentPattern[16];
-    uint8_t           _pendingPattern[16];
+    // A445 — i due vettori sono lunghi quanto il metro massimo del dominio del motore (EngineDomain.h: 16, il
+    // numero che fino ad A445 era scritto qui): il numero sta in un posto solo.
+    uint8_t           _accentPattern[engine_domain::kMaxBeatsPerBar];
+    uint8_t           _pendingPattern[engine_domain::kMaxBeatsPerBar];
     uint8_t           _pendingPatternLength;
     std::atomic<bool> _patternDirty;
 

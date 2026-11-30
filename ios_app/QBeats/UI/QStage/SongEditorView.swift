@@ -26,6 +26,12 @@ struct SongEditorView: View {
                                  trailingTitle: "SAVE",
                                  trailingAction: save,
                                  sf: sf)
+                    // A445 (29/11/2026; mandato A445, par. 2.5; CD006 _3, 3.3; il foglio, E1) — con la bozza fuori
+                    // dall'ammissibile, la testata «Unavailable»; segue la bozza e sparisce appena la bozza e' ammessa. Il
+                    // SAVE resta com'e': una canzone ancora fuori misura si salva e resta non disponibile.
+                    if let first = SectionAdmissibility.summary(of: draft)?.first {
+                        UnavailableBanner(detail: AdmissibilityText.editorDetail(first), sf: sf)
+                    }
                     List {
                         Section {
                             TextField("Song name", text: $draft.name)
@@ -127,9 +133,49 @@ private struct SectionRow: View {
         }
         .padding(.vertical, 4 * sf)
     }
+    // A445 (par. 2.5, 2.7) — il tempo: per un valore ammesso come prima (`Int(section.bpm)`, troncato), con `ScreenNumber`;
+    // per un tempo fuori dall'ammissibile il valore della violazione (non sembra mai ammesso: 500,4 → «500.4», 1e19 →
+    // «1e+19»), senza conversioni a intero (`SectionEditorView.bpmText`). Le ripetizioni: «∞» per il loop (-1), come
+    // prima; un altro valore sotto zero, fuori dall'ammissibile (-2), da A445 si scrive «×-2» (prima «∞»).
     private var meta: String {
         let sig = TimeSignature.matching(section)?.label ?? "\(section.beatsPerBar)/\(section.beatUnit)"
-        let reps = section.repetitions < 0 ? "∞" : "×\(section.repetitions)"
-        return "\(Int(section.bpm)) BPM · \(sig) · \(reps)"
+        let reps = section.repetitions == SectionAdmissibility.loopRepetitions ? "∞" : "×\(section.repetitions)"
+        return "\(SectionEditorView.bpmText(section.bpm)) BPM · \(sig) · \(reps)"
+    }
+}
+
+/// A445 (CD006 _3, 3.3; il foglio, E1, `.q-banner`) — la testata ambra dell'editor della canzone: ambra al 12% con bordo al
+/// 32%, raggio 13, margini 6/16/12, dentro 12/14; titolo col triangolo, JetBrains Mono 700 14 ambra; riga JetBrains Mono 12
+/// bianco .86; dettaglio JetBrains Mono 12 ambra. Tutto in JetBrains Mono (Design System §4.1).
+private struct UnavailableBanner: View {
+    let detail: String
+    let sf: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4 * sf) {
+            HStack(spacing: 7 * sf) {
+                Image(systemName: "exclamationmark.triangle")
+                Text(AdmissibilityText.unavailable)
+            }
+            .font(.jbMono(.bold, size: 14 * sf))
+            .foregroundColor(QStageTheme.amber)
+            Text(AdmissibilityText.fixIt)
+                .font(.jbMono(.regular, size: 12 * sf))
+                .foregroundColor(Color.white.opacity(0.86))
+            Text(detail)
+                .font(.jbMono(.regular, size: 12 * sf))
+                .foregroundColor(QStageTheme.amber)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12 * sf)
+        .padding(.horizontal, 14 * sf)
+        .background(QStageTheme.amber.opacity(0.12), in: RoundedRectangle(cornerRadius: 13 * sf, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 13 * sf, style: .continuous)
+                .strokeBorder(QStageTheme.amber.opacity(0.32), lineWidth: 1)
+        )
+        .padding(.horizontal, 16 * sf)
+        .padding(.top, 6 * sf)
+        .padding(.bottom, 12 * sf)
     }
 }

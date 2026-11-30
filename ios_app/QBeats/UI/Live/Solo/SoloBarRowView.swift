@@ -45,7 +45,7 @@ struct SoloBarRowView: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .firstTextBaseline, spacing: gap) {
-                Text("\(Int(bpm.rounded()))")
+                Text(ScreenNumber.text(bpm, .rounded))   // A445 (par. 2.7): prima `Int(bpm.rounded())`
                     .font(numberFont)
                     .tracking(numberTracking)
                     .foregroundColor(QLiveSolo.white)

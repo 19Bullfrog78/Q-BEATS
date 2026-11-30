@@ -138,15 +138,49 @@ struct ImportView: View {
         .interactiveDismissDisabled(isImporting)
     }
 
+    // A445 (29/11/2026; mandato A445, par. 2.4 e 2.8; CD006 _3, 3.1, 3.2 e 133; il foglio, sezione D2) — il risultato:
+    // in cima il gruppo delle canzoni non importate (triangolo e testo ambra, `QStageTheme.amber` = #f5b820, il valore di
+    // CD006 §2), poi le righe di oggi; sotto la riga degli show le righe degli show accorciati. «Nothing imported» col
+    // triangolo ambra al posto del segno verde quando non e' entrato niente. Il foglio resta quello di sistema, col
+    // carattere di iOS (CD006 §2, regola 8): le righe nuove usano i caratteri di sistema come le vicine, e crescono col
+    // testo grande come loro.
     @ViewBuilder
     private func resultView(_ result: ImportResult) -> some View {
         VStack(spacing: 24) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 64))
-                .foregroundColor(.green)
-            Text("Import complete")
-                .font(.headline)
+            if result.nothingImported {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 64))
+                    .foregroundColor(QStageTheme.amber)
+                Text(AdmissibilityText.nothingImported)
+                    .font(.headline)
+            } else {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 64))
+                    .foregroundColor(.green)
+                Text("Import complete")
+                    .font(.headline)
+            }
             List {
+                // A445 (3.1) — le canzoni scelte e rimaste fuori: il gruppo, poi per ognuna il nome e la prima
+                // violazione (« · +N more» se ce ne sono altre), rientrate.
+                if !result.rejectedSongs.isEmpty {
+                    Label {
+                        Text(AdmissibilityText.songsNotImported(result.rejectedSongs.count))
+                            .foregroundColor(QStageTheme.amber)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundColor(QStageTheme.amber)
+                    }
+                    ForEach(Array(result.rejectedSongs.enumerated()), id: \.offset) { _, rejected in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rejected.name)
+                            Text(rejected.line)
+                                .font(.footnote)
+                                .foregroundColor(QStageTheme.amber)
+                        }
+                        .padding(.leading, 34)
+                    }
+                }
                 // A443 (par. 2.7) — I2: l'import e' entrato ma il salvataggio sul dispositivo e' fallito. Un Text
                 // arancione come la riga dei duplicati, senza icona.
                 if result.notSavedToDevice {
@@ -172,6 +206,21 @@ struct ImportView: View {
                         "\(result.setlistsImported) show\(result.setlistsImported == 1 ? "" : "s") imported",
                         systemImage: "list.bullet"
                     )
+                    // A445 (3.2) — gli show entrati senza una o piu' canzoni, rientrati, col triangolo ambra.
+                    ForEach(Array(result.shortenedShows.enumerated()), id: \.offset) { _, show in
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(show.headline)
+                                Text(show.without)
+                                    .font(.footnote)
+                                    .foregroundColor(QStageTheme.amber)
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundColor(QStageTheme.amber)
+                        }
+                        .padding(.leading, 34)
+                    }
                 }
                 if result.audioFilesImported > 0 {
                     Label(
@@ -180,7 +229,8 @@ struct ImportView: View {
                     )
                 }
             }
-            .frame(maxHeight: 200)
+            // A445 (CD006 §6; il foglio, D2) — la lista del risultato cresce con le righe nuove: prima era alta al piu' 200
+            // (`.frame(maxHeight: 200)`); ora prende lo spazio del foglio sopra «Close» e scorre se non basta.
             Button("Close") { dismiss() }
                 .buttonStyle(.borderedProminent)
         }

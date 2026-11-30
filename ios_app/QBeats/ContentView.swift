@@ -17,7 +17,7 @@ struct ContentView: View {
                 .font(.largeTitle)
                 .bold()
 
-            Text("\(Int(audioEngine.currentBPM.rounded())) BPM")
+            Text("\(ScreenNumber.text(audioEngine.currentBPM, .rounded)) BPM")   // A445 (par. 2.7): prima `Int(audioEngine.currentBPM.rounded())`
                 .font(.system(size: 48, weight: .thin, design: .monospaced))
 
             Text("Click: \(audioEngine.clickStatus)")

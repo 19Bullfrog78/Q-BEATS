@@ -75,6 +75,15 @@ void            metronome_rename_pending_beat(MetronomeHandle handle, uint32_t b
 // metronome_processBuffer non si chiama (AudioEngine.swift, `_sectionEndPending`), e col click muto
 // il battito avanza senza evento. Sola lettura, nessuna riga di registro. Chiamare SOLO su
 // audioQueue, dopo l'ultima scrittura del DSP della chiamata e prima di metronome_processBuffer.
+// ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.2, 2.3 e 2.8; seguito 1, par. 1.1). Nel commento
+// qui sopra due cose non valgono piu'. (1) «un tempo finito maggiore di zero e un battito finito maggiore o
+// uguale a zero»: il dominio del DSP e' quello del motore, scritto in core_engine/EngineDomain.h: il tempo
+// 20...999 BPM, il battito 0...1e11, la frequenza 1000...1000000 Hz, il metro 1...16 battiti, estremi compresi.
+// (2) «metronome_create e metronome_set_sample_rate NON hanno guardia»: metronome_set_sample_rate ignora una
+// frequenza fuori dominio, e metronome_create, che non puo' rifiutare, mette 48000 al posto di una frequenza
+// fuori dominio e 120 al posto di un tempo fuori dominio, ognuno per conto suo (l'altro valore, se e' nel
+// dominio, entra com'e'). In piu' metronome_setBeatsPerBar e metronome_schedule_bpb_change
+// ignorano un metro fuori dominio. Resta vero il resto: la chiamata rifiutata non scrive niente e non lo dice.
 typedef struct {
     double  beat;
     int64_t samplesAhead;

@@ -15,6 +15,16 @@ struct ImportResult: Sendable {
     var audioFilesImported: Int
     /// A443 (par. 2.7) — l'import e' entrato in memoria ma il salvataggio sul dispositivo e' fallito (I2).
     var notSavedToDevice: Bool
+    /// A445 (par. 2.4) — le canzoni scelte e rimaste fuori dall'ammissibile (3.1), nell'ordine del manifesto.
+    var rejectedSongs: [ImportRejectedSong] = []
+    /// A445 (par. 2.4) — gli show scelti accorciati (3.2), solo quelli toccati.
+    var shortenedShows: [ImportShortenedShow] = []
+
+    /// A445 (133) — non e' entrato niente: zero canzoni, zero show, impostazioni non importate, zero file audio.
+    var nothingImported: Bool {
+        BackupImportPlan.nothingImported(songsImported: songsImported, setlistsImported: setlistsImported,
+                                         settingsImported: settingsImported, audioFilesImported: audioFilesImported)
+    }
 }
 
 enum BackupError: LocalizedError {
@@ -229,33 +239,30 @@ enum QBeatsBackupManager {
         }
 
         // Songs
+        // A445 (29/11/2026; mandato A445, par. 2.4; Mauro 27/11 risposta 2b, 29/11 D4-3) — il piano dell'import, puro, in
+        // Models/BackupImportPlan.swift (per il banco): le canzoni scelte e ammesse entrano, coi duplicati rinominati come
+        // prima (la ricostruzione con `metronomeMode`, A5c-2, ora sta li'); le scelte e non ammesse restano fuori e il
+        // risultato lo dice; negli show scelti si tolgono gli id delle rifiutate, e solo quelli; le analisi e l'audio si
+        // prendono solo dalle ammesse. Le impostazioni qui sopra, il cancello di A443 e l'audio qui sotto restano com'erano.
         let existingIDs: Set<UUID> = await MainActor.run { Set(store.songs.map(\.id)) }
-        let dateTag = formattedDate()
-        var songsToAdd: [Song] = []
-        var songsDuplicated = 0
-
-        let selectedEntries = manifest.songs.filter { songIDs.contains($0.song.id) }
-        for entry in selectedEntries {
-            var song = entry.song
-            if existingIDs.contains(song.id) {
-                song = Song(
-                    id: UUID(),
-                    name: "\(song.name) (importato \(dateTag))",
-                    sections: song.sections,
-                    countIn: song.countIn,
-                    backtrackFilename: song.backtrackFilename,
-                    // A5c-2 — senza questa riga la duplicata regredirebbe al
-                    // default .fixed dell'init: reset SILENZIOSO del campo
-                    // (task flaggato dal referee 04/07, differito da A5b).
-                    metronomeMode: song.metronomeMode
-                )
-                songsDuplicated += 1
-            }
-            songsToAdd.append(song)
+        let plan = BackupImportPlan.make(manifest: manifest,
+                                         songIDs: songIDs,
+                                         setlistIDs: setlistIDs,
+                                         existingIDs: existingIDs,
+                                         dateTag: formattedDate())
+        let songsToAdd = plan.songsToAdd
+        let songsDuplicated = plan.songsDuplicated
+        let admittedEntries = plan.admittedEntries
+        os_log("[Q-BEATS][IMPORT] ammissibile ammesse:%d rifiutate:%d show-accorciati:%d",
+               log: .default, type: .default, songsToAdd.count, plan.rejected.count, plan.shortenedShows.count)
+        for rejected in plan.rejected {
+            os_log("[Q-BEATS][IMPORT] canzone rifiutata nome:%{public}@ violazione:%{public}@ altre:%d",
+                   log: .default, type: .default, rejected.name,
+                   AdmissibilityText.violationLine(rejected.firstViolation), rejected.otherViolations)
         }
 
-        // Setlists
-        let selectedSetlists = manifest.setlists.filter { setlistIDs.contains($0.setlist.id) }
+        // Setlists — A445: quelli scelti, accorciati dal piano.
+        let selectedSetlists = plan.setlists
 
         // Backtrack metadata (A5c-2) — SELEZIONE + MERGE non-distruttivo.
         // Selezione: solo le entry di manifest.backtracks il cui filename
@@ -272,11 +279,12 @@ enum QBeatsBackupManager {
         // backtracks.json che non si legge il negozio non lo riscrive (scrittura senza-basi) e l'import si rifiuta
         // (I1), quindi la finestra e' chiusa. Da A443 canzoni, scalette e basi vincitrici entrano in un passo solo
         // del cancello, con un salvataggio solo (`QBeatsStore.importCatalog`); la politica resta BacktrackFile.merged.
-        let selectedBacktrackFilenames = Set(selectedEntries.compactMap(\.song.backtrackFilename))
-        let incomingBacktracks = (manifest.backtracks ?? [])
-            .filter { selectedBacktrackFilenames.contains($0.filename) }
+        // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.4). Qui sopra «le entry di manifest.backtracks il cui filename
+        // appartiene alle song SELEZIONATE» non vale piu': da A445 la selezione e' quella delle canzoni scelte E ammesse
+        // (`plan.incomingBacktracks`); le analisi di una canzone rifiutata non entrano.
+        let incomingBacktracks = plan.incomingBacktracks
         let outcome = await store.importCatalog(songs: songsToAdd,
-                                                setlists: selectedSetlists.map(\.setlist),
+                                                setlists: selectedSetlists,
                                                 incomingBacktracks: incomingBacktracks)
         if outcome.response.isRejected {
             // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo).
@@ -301,7 +309,9 @@ enum QBeatsBackupManager {
                 let btSrc = dir.appendingPathComponent("backtracks", isDirectory: true)
                 try? FileManager.default.createDirectory(at: btDst, withIntermediateDirectories: true)
                 var count = 0
-                for entry in selectedEntries {
+                // A445 (par. 2.4) — solo le canzoni ammesse: l'audio di una rifiutata non si copia e non tocca la
+                // cartella delle basi.
+                for entry in admittedEntries {
                     guard let filename = entry.audioFilename else { continue }
                     let src = btSrc.appendingPathComponent(filename)
                     let dst = btDst.appendingPathComponent(filename)
@@ -329,7 +339,9 @@ enum QBeatsBackupManager {
             songsDuplicated: songsDuplicated,
             setlistsImported: selectedSetlists.count,
             audioFilesImported: audioFilesImported,
-            notSavedToDevice: notSavedToDevice
+            notSavedToDevice: notSavedToDevice,
+            rejectedSongs: plan.rejected,
+            shortenedShows: plan.shortenedShows
         )
     }
 
@@ -356,10 +368,10 @@ enum QBeatsBackupManager {
         return e
     }
 
+    /// A445 (par. 5 g) — lo stesso decoder di prima (date ISO 8601), preso dal tipo puro perche' il banco lo usi sulle
+    /// fixture dei file di prova: un decoder solo.
     private static func makeDecoder() -> JSONDecoder {
-        let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
-        return d
+        BackupImportPlan.makeManifestDecoder()
     }
 
     private static func formattedDate() -> String {

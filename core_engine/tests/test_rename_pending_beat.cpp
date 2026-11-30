@@ -474,9 +474,18 @@ void test_bordo_del_buffer_e_guardie() {
         dsp.setBeatsPerBar(4);
         dsp.renamePendingBeat(7);
         assert(dsp.getCurrentBeatInBar() == 3);
+        // ⚠️ CORRETTO A445 (30/11/2026; seguito 1 del mandato A445 parte 2, par. 1.2). Qui, dopo setBeatsPerBar(0)
+        // e renamePendingBeat(2) (le due chiamate restano), c'era una sola attesa, «getCurrentBeatInBar() == 0», col
+        // commento «setBeatsPerBar(0) ha messo 0; con _beatsPerBar == 0 la rinomina non fa niente». Dava per buono un
+        // metro 0 che entra nel DSP, proprio il difetto che A445 cura (il battito dopo farebbe il resto per
+        // zero). Da A445 setBeatsPerBar rifiuta un metro fuori da 1…16 senza scrivere nessun campo: il metro
+        // resta 4 e la posizione resta 3; la rinomina a 2, modulo 4, da' 2. La guardia di renamePendingBeat
+        // («if (_beatsPerBar == 0) return;») resta nel DSP come seconda linea, ma dal banco non si raggiunge
+        // piu': nessuna strada scrive piu' un metro 0.
         dsp.setBeatsPerBar(0);
+        assert(dsp.getCurrentBeatInBar() == 3);   // il metro 0 e' rifiutato: la posizione resta quella di prima
         dsp.renamePendingBeat(2);
-        assert(dsp.getCurrentBeatInBar() == 0);   // setBeatsPerBar(0) ha messo 0; con _beatsPerBar == 0 la rinomina non fa niente
+        assert(dsp.getCurrentBeatInBar() == 2);   // il metro e' ancora 4: 2 modulo 4
     }
     std::printf("PASS test_bordo_del_buffer_e_guardie\n");
 }

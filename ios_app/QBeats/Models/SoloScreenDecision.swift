@@ -91,7 +91,8 @@ enum SoloScreenDecision {
     /// della sezione (`MeterLabel`). Senza sezione, vuoto.
     static func tempoLine(bpm: Double?, beatsPerBar: UInt32?, beatUnit: UInt32?) -> String {
         guard let bpm, let beatsPerBar, let beatUnit, bpm.isFinite else { return "" }
-        return "\(Int(bpm.rounded()))" + tempoSeparator + MeterLabel.text(beatsPerBar: beatsPerBar, beatUnit: beatUnit)
+        // A445 (par. 2.7): prima `"\(Int(bpm.rounded()))"`; stessa stringa per ogni valore nel campo di `Int`.
+        return ScreenNumber.text(bpm, .rounded) + tempoSeparator + MeterLabel.text(beatsPerBar: beatsPerBar, beatUnit: beatUnit)
     }
 
     /// Lo show in testata: come è scritto; se manca o è di soli spazi, vuoto (D6).

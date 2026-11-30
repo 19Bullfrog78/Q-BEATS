@@ -14,11 +14,29 @@ struct SectionEditorView: View {
     // Dominio del campo BPM = 20...400: UNA costante, condivisa da Stepper +/- e input scrivibile
     // (era il literal inline dello Stepper). Il motore NON clampa (MetronomeDSP.cpp:35-49 /
     // AudioEngine.swift:1091-1123) → il limite vive qui, a livello UI/L3.
-    private let bpmRange: ClosedRange<Double> = 20...400
+    // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.5 e 2.10; Firma E, LIBRO riga 2026-08-29: «il campo di testo
+    // SMETTE DI DICHIARARE e legge»). Qui sopra «Dominio del campo BPM = 20...400: UNA costante» e «il limite vive qui, a
+    // livello UI/L3» non valgono piu': la costante `bpmRange` se n'e' andata; il campo, il + e il − leggono i limiti
+    // dell'ammissibile (20...500, Mauro 27/11) da un posto solo, Models/SectionAdmissibility.swift, che leggono anche
+    // l'import, il negozio e le schermate. I passi stanno in Models/SectionEditorSteps.swift (per il banco).
 
     init(section: Binding<SongSection>) {
         self._section = section
-        self._bpmText = State(initialValue: String(Int(section.wrappedValue.bpm)))
+        self._bpmText = State(initialValue: SectionEditorView.bpmText(section.wrappedValue.bpm))
+    }
+
+    /// A445 (par. 2.7) — il tempo a schermo nell'editor (il campo e le righe delle sezioni di `SongEditorView`): per un
+    /// valore ammesso troncato come prima (`Int(bpm)`), con `ScreenNumber`; per un valore fuori dall'ammissibile il valore
+    /// della violazione (non sembra mai ammesso: 500,4 → «500.4», 1e19 → «1e+19»), senza conversioni a intero.
+    static func bpmText(_ bpm: Double) -> String {
+        SectionAdmissibility.isAdmissibleBPM(bpm)
+            ? ScreenNumber.text(bpm, .truncated)
+            : AdmissibilityText.outsideValue(bpm, range: SectionAdmissibility.bpmRange)
+    }
+
+    /// A445 (CD006 _3, 3.3: «Il campo sbagliato nell'editor», il valore in ambra) — il colore del valore di un campo.
+    private func valueColor(_ admissible: Bool) -> Color {
+        admissible ? QStageTheme.text : QStageTheme.amber
     }
 
     var body: some View {
@@ -61,7 +79,7 @@ struct SectionEditorView: View {
                     .multilineTextAlignment(.trailing)
                     .focused($bpmFocused)
                     .font(.custom("JetBrainsMono-Bold", size: 17 * sf))
-                    .foregroundColor(QStageTheme.text)
+                    .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleBPM(section.bpm)))
                     .frame(maxWidth: 64 * sf)
                     .onSubmit { commitBPM() }
                 // +/- come Stepper STANDALONE (label nascosta), separato dal campo (l'anti-pattern
@@ -72,18 +90,23 @@ struct SectionEditorView: View {
                 //   2) ±1 RI-clampato a bpmRange (400 + → resta 400; 20 - → resta 20);
                 //   3) refresh esplicito bpmText → il display si muove anche col campo in focus
                 //      (non dipende più dalla guardia !bpmFocused).
+                // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.5 e 2.10). Qui sopra «2) ±1 RI-clampato a bpmRange
+                // (400 + → resta 400; 20 - → resta 20)» non vale piu': il passo e' `SectionEditorSteps.steppedBPM`, coi limiti
+                // dell'ammissibile (500 + → resta 500; 20 − → resta 20); da un valore fuori dai limiti il primo tocco su + o
+                // su − scrive il limite piu' vicino (640 → 500, 12 → 20), come fa Repeat da -1: e' il gesto dell'utente che
+                // cambia il numero (Firma E), mai il caricamento.
                 // NB §7: hold-to-repeat (tieni-premuto) ATTESO preservato con onIncrement/onDecrement,
                 // ma è comportamento framework → CONFERMA DEVICE (non asserito).
                 Stepper("",
                         onIncrement: {
                             commitBPM()
-                            section.bpm = min(bpmRange.upperBound, section.bpm + 1)
-                            bpmText = String(Int(section.bpm))
+                            section.bpm = SectionEditorSteps.steppedBPM(section.bpm, by: 1)
+                            bpmText = SectionEditorView.bpmText(section.bpm)
                         },
                         onDecrement: {
                             commitBPM()
-                            section.bpm = max(bpmRange.lowerBound, section.bpm - 1)
-                            bpmText = String(Int(section.bpm))
+                            section.bpm = SectionEditorSteps.steppedBPM(section.bpm, by: -1)
+                            bpmText = SectionEditorView.bpmText(section.bpm)
                         })
                     .labelsHidden()
                     .fixedSize()
@@ -93,7 +116,7 @@ struct SectionEditorView: View {
             }
             .onChange(of: section.bpm) { newValue in
                 // +/- (o revert) ha mosso il modello: riallinea il testo SOLO se non sto digitando.
-                if !bpmFocused { bpmText = String(Int(newValue)) }
+                if !bpmFocused { bpmText = SectionEditorView.bpmText(newValue) }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -111,12 +134,16 @@ struct SectionEditorView: View {
     /// Dominio = bpmRange (20...400). In-range → accetta; vuoto / non-numerico / fuori-range → REVERT al
     /// valore corrente del modello (sempre in-range) — niente clamp-a-min silenzioso, niente assert/crash/
     /// force-unwrap. Write SOLO sul modello (`section.bpm`), MAI sul motore vivo (L3 puro).
+    /// ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.5 e 2.10). Qui sopra «Dominio = bpmRange (20...400)» e «al
+    /// valore corrente del modello (sempre in-range)» non valgono piu': il dominio e' l'ammissibile (20...500,
+    /// `SectionEditorSteps.acceptsTypedBPM`), e il valore del modello puo' essere fuori (una canzone importata prima di
+    /// A445): il revert lo lascia com'e', fuori, e il testo lo scrive col valore della violazione (`bpmText`).
     private func commitBPM() {
         let trimmed = bpmText.trimmingCharacters(in: .whitespaces)
-        if let v = Int(trimmed), bpmRange.contains(Double(v)) {
+        if let v = Int(trimmed), SectionEditorSteps.acceptsTypedBPM(v) {
             section.bpm = Double(v)
         }
-        bpmText = String(Int(section.bpm))   // riallinea SEMPRE il testo al modello (valore accettato o revert)
+        bpmText = SectionEditorView.bpmText(section.bpm)   // riallinea SEMPRE il testo al modello (valore accettato o revert)
     }
 
     private func meterAccents(_ sf: CGFloat) -> some View {
@@ -126,7 +153,17 @@ struct SectionEditorView: View {
                     Text(ts.label).tag(ts.label)
                 }
             } label: {
-                Text("Meter").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
+                // A445 (par. 2.5; CD006 _3, 3.3) — col metro fuori dall'ammissibile il Picker non trova il metro nella lista
+                // e riceve "" (`meterBinding`); il valore sbagliato si scrive accanto a «Meter», in ambra. L'utente sceglie
+                // un metro della lista, come prima.
+                HStack(spacing: 8 * sf) {
+                    Text("Meter").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
+                    if !SectionAdmissibility.isAdmissibleBeatsPerBar(section.beatsPerBar) {
+                        Text("\(section.beatsPerBar)/\(section.beatUnit)")
+                            .font(.jbMono(.bold, size: 15 * sf))
+                            .foregroundColor(QStageTheme.amber)
+                    }
+                }
             }
             AccentDisplay(beatsPerBar: Int(section.beatsPerBar), pattern: section.accentPattern, sf: sf)
         } header: {
@@ -154,13 +191,19 @@ struct SectionEditorView: View {
             // esegue la chiusura data al tocco del più e quella data al tocco del meno; iOS 13.0+). Non lo `Stepper` col
             // valore legato: Apple non dice che cosa fa con un valore fuori dal suo intervallo (Costituzione V6, par. 7).
             // Le due chiusure tengono il valore fra 1 e 64 da sé (`steppedRepetitions`).
+            // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.5 e 2.10). Qui sopra «Una sezione che arriva con un valore
+            // sotto zero ... mostra accanto a «Repeat» il segno «∞»» vale da A445 solo per il loop (-1); un altro valore
+            // fuori dall'ammissibile (-2, 0, sopra 999) si scrive col suo numero, in ambra. E «Le due chiusure tengono il
+            // valore fra 1 e 64» vale per i tocchi da 1 a 64: sopra 999 il primo tocco scrive 999, fra 65 e 999 come prima.
             Stepper(label: {
                 HStack {
                     Text("Repeat").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
                     Spacer()
-                    Text(section.repetitions < 0 ? "∞" : "×\(section.repetitions)")
+                    // A445 (par. 2.5) — «∞» per il loop (-1), come prima; un altro valore fuori dall'ammissibile si scrive
+                    // col suo numero («×-2», «×0», «×1500»), in ambra.
+                    Text(section.repetitions == SectionAdmissibility.loopRepetitions ? "∞" : "×\(section.repetitions)")
                         .font(.custom("JetBrainsMono-Bold", size: 16 * sf))
-                        .foregroundColor(QStageTheme.text)
+                        .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleRepetitions(section.repetitions)))
                 }
             }, onIncrement: {
                 section.repetitions = SectionEditorView.steppedRepetitions(section.repetitions, by: 1)
@@ -174,7 +217,7 @@ struct SectionEditorView: View {
                     Spacer()
                     Text("×\(section.subdivisionMultiplier)")
                         .font(.jbMono(.bold, size: 16 * sf))
-                        .foregroundColor(QStageTheme.text)
+                        .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleSubdivision(section.subdivisionMultiplier)))
                 }
             }
 
@@ -182,15 +225,22 @@ struct SectionEditorView: View {
                 HStack {
                     Text("Swing").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
                     Spacer()
-                    Text(section.subdivisionMultiplier == 2 ? "\(Int(section.swingRatio * 100))%" : "—")
+                    Text(swingText)
                         .font(.jbMono(.bold, size: 16 * sf))
-                        .foregroundColor(QStageTheme.text)
+                        .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleSwing(section.swingRatio)))
                 }
                 // CONTRATTO L1 (sourced): MetronomeDSP.h:37 swingRatio valido in [0.5, 1.0[;
                 // .cpp:135/140 lo swing agisce SOLO con subdivisionMultiplier == 2 (crome).
-                Slider(value: $section.swingRatio, in: 0.5...0.75)
+                // A445 (par. 2.1, 2.5) — lo swing fuori dall'ammissibile (0,5...0,75) fa rifiutare al DSP anche la
+                // suddivisione (core_engine/MetronomeDSP.cpp:229-235), con qualunque suddivisione: finche' e' fuori lo Slider
+                // resta attivo anche con suddivisione diversa da 2, e l'utente lo riporta dentro col gesto dello Slider
+                // (Apple: `bounds` e' «The range of the valid values», https://developer.apple.com/documentation/swiftui/slider/init(value:in:oneditingchanged:);
+                // che cosa mostra lo Slider con un valore fuori dal suo intervallo: non misurato). L'intervallo dello Slider
+                // e' quello dell'ammissibile: l'editor non scrive mai uno swing fuori.
+                Slider(value: $section.swingRatio, in: SectionAdmissibility.swingRange)
                     .tint(QStageTheme.accent)
-                    .disabled(section.subdivisionMultiplier != 2)
+                    .disabled(section.subdivisionMultiplier != 2
+                              && SectionAdmissibility.isAdmissibleSwing(section.swingRatio))
                 if section.subdivisionMultiplier != 2 {
                     Text("Swing applies only with eighth-note subdivision (×2).")
                         .font(.jbMono(.regular, size: 11 * sf))
@@ -246,10 +296,25 @@ struct SectionEditorView: View {
     /// A435 · D15 — il passo di «Repeat»: da un valore sotto 1 (il vecchio «Loop ∞», -1) il primo tocco su + o su −
     /// scrive 1; poi un passo alla volta, fra 1 e 64 come prima. Un valore sopra 64 (un file importato, una scaletta
     /// di prova) non si abbassa col +: resta com'è; il − lo fa scendere di uno.
+    /// ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.5 e 2.10). Qui sopra «Un valore sopra 64 ... resta com'è; il −
+    /// lo fa scendere di uno» vale solo fino a 999: sopra 999, fuori dall'ammissibile, il primo tocco su + o su − scrive
+    /// 999. La regola pura sta in Models/SectionEditorSteps.swift (per il banco); qui resta il nome di prima.
     static func steppedRepetitions(_ current: Int, by step: Int) -> Int {
-        if current < 1 { return 1 }
-        if current > 64 { return step < 0 ? current - 1 : current }
-        return min(max(current + step, 1), 64)
+        SectionEditorSteps.steppedRepetitions(current, by: step)
+    }
+
+    /// A445 (par. 2.5, 2.7) — il testo dello swing: con suddivisione 2, o con uno swing fuori dall'ammissibile (lo si vede
+    /// anche con un'altra suddivisione), la percentuale; altrimenti «—» come prima. Ammesso: troncato come prima
+    /// (`Int(swingRatio * 100)`) con `ScreenNumber`; fuori: il valore della violazione («90%», «75.01%»).
+    private var swingText: String {
+        let swing = section.swingRatio
+        let admissible = SectionAdmissibility.isAdmissibleSwing(swing)
+        guard section.subdivisionMultiplier == 2 || !admissible else { return "—" }
+        let range = SectionAdmissibility.swingRange
+        let value = admissible
+            ? ScreenNumber.text(swing * 100, .truncated)
+            : AdmissibilityText.outsideValue(swing * 100, range: (range.lowerBound * 100)...(range.upperBound * 100))
+        return value + "%"
     }
 
     /// subdivisionMultiplier (UInt8) come Int per lo Stepper.
@@ -267,6 +332,11 @@ struct SectionEditorView: View {
 /// 2→accent verde #28cd41, 1→beat, 0→subdiv). Nessuna scrittura, nessun remap, nessuna migrazione.
 /// Mostra `beatsPerBar` celle: legge pattern[i] se presente, altrimenti "beat" come solo default VISIVO
 /// (non riscrive il modello). Difetti pre-esistenti (audio 1≈0; default [1,0,0,0] accentless) = cluster-ratifica.
+// ⚠️ CORRETTO A445 (30/11/2026; mandato A445 parte 2, par. 2.7). Qui sopra «Mostra `beatsPerBar` celle» non vale più
+// per un metro fuori misura: le celle sono al massimo quelle di un metro ammesso. Il numero lo dà
+// `SectionAdmissibility.accentCellCount(beatsPerBar:)` (Models, col suo banco): il metro se sta fra 0 e il massimo
+// ammesso, se no il massimo. Prima una sezione con 4294967295 battiti (un file importato prima di A445) faceva
+// costruire una cella per battito. Nessun dato cambia; il metro sbagliato si vede in ambra accanto a «Meter».
 private struct AccentDisplay: View {
     let beatsPerBar: Int
     let pattern: [UInt8]
@@ -278,7 +348,7 @@ private struct AccentDisplay: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * sf) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8 * sf) {
-                ForEach(0..<max(beatsPerBar, 0), id: \.self) { i in
+                ForEach(0..<SectionAdmissibility.accentCellCount(beatsPerBar: beatsPerBar), id: \.self) { i in
                     Text("\(i + 1)")
                         .font(.custom("JetBrainsMono-Bold", size: 13 * sf))
                         .frame(width: 40 * sf, height: 40 * sf)

@@ -54,7 +54,10 @@ final class QBeatsStore: ObservableObject {
                 self.backtracks = contents.backtracks
             }),
         alerts: alerts,
-        log: { event in QBeatsStore.writeLog(event) })
+        log: { [unowned self] event in
+            QBeatsStore.writeLog(event)
+            self.logNotAdmitted(after: event)
+        })
 
     private init() {
         alerts = CatalogAlertQueue()
@@ -222,22 +225,41 @@ final class QBeatsStore: ObservableObject {
 
     // MARK: - Resolution
 
+    // A445 (29/11/2026; mandato A445, par. 2.3) — NON SUONA: LO DECIDE IL NEGOZIO, IN UN POSTO SOLO. `resolve` tiene firma e
+    // significato: `songs` = le canzoni che suonano, da A445 solo quelle ammesse (`SectionAdmissibility`); `missingIDs` =
+    // gli id che non portano a nessuna canzone, come prima. Una canzone presente ma non ammessa non sta in nessuna delle due:
+    // il runner (SetlistRunner, init), i minuti (`estimatedDuration`), il tasto START e la lista degli show di Q-Live la
+    // trattano come una mancante senza cambiare. La regola pura sta in Models/ShowResolution.swift (per il banco).
+    // Nessuna riga di registro nuova qui: `resolve` gira a ogni disegno della schermata (par. 2.9).
     func resolve(_ setlist: Setlist) -> (songs: [Song], missingIDs: [UUID]) {
-        var resolved: [Song] = []
-        var missing: [UUID] = []
-        for id in setlist.songIDs {
-            if let song = songs.first(where: { $0.id == id }) {
-                resolved.append(song)
-            } else {
-                missing.append(id)
-                logger.warning("resolve — songID \(id.uuidString) not found in catalog")
-            }
+        let resolved = ShowResolution.resolve(songIDs: setlist.songIDs, catalog: songs)
+        for id in resolved.missingIDs {
+            logger.warning("resolve — songID \(id.uuidString) not found in catalog")
         }
-        return (resolved, missing)
+        return resolved
     }
 
     func estimatedDuration(for setlist: Setlist) -> Double {
         resolve(setlist).songs.reduce(0.0) { $0 + $1.estimatedDurationSeconds }
+    }
+
+    /// A445 (par. 2.3, 2.6) — le righe del dettaglio dello show di Q-Live, in ordine: ogni posto con una canzone presente,
+    /// ammessa o no; gli id mancanti si saltano come prima.
+    func detailRows(for setlist: Setlist) -> [ShowDetailRow] {
+        ShowResolution.detailRows(songIDs: setlist.songIDs, catalog: songs)
+    }
+
+    /// A445 (par. 2.6, domanda 142) — le canzoni di uno show che non suonano: le mancanti piu' le presenti non ammesse.
+    func unavailableCount(for setlist: Setlist) -> Int {
+        ShowResolution.unavailableCount(songIDs: setlist.songIDs, catalog: songs)
+    }
+
+    /// A445 (par. 2.2, 2.9) — dopo ogni caricamento e ogni nuovo tentativo finiti con canzoni in memoria, una riga col
+    /// numero delle canzoni non ammesse (0 compreso). Nessun avviso: la canzone si vede non disponibile dove compare.
+    private func logNotAdmitted(after event: CatalogLogEvent) {
+        guard case .loaded(let report) = event, report.songCount > 0 else { return }
+        os_log("[Q-BEATS][STORE] canzoni non ammesse:%d",
+               log: .default, type: .default, SectionAdmissibility.notAdmittedCount(songs))
     }
 
     // MARK: - Shows sort (applicazione ordine)
