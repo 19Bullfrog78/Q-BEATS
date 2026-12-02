@@ -180,11 +180,13 @@ private struct SongCard: View {
                 // A445 (29/11/2026; mandato A445, par. 2.5; CD006 _3, 3.3; il foglio, E1) — una canzone fuori
                 // dall'ammissibile: al posto della riga di oggi «Unavailable: <la prima violazione>», col triangolo, in ambra
                 // (`QStageTheme.amber` = #f5b820). La canzone si apre e si cancella come le altre.
+                // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — la riga va a capo solo dopo un «·»
+                // (`AdmissibilityWrappedLine`): la seconda riga parte sotto la prima lettera del testo, non sotto il
+                // triangolo, che sta sulla linea di base della prima riga.
                 if let first = SectionAdmissibility.summary(of: song)?.first {
-                    HStack(spacing: 6 * sf) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6 * sf) {
                         Image(systemName: "exclamationmark.triangle")
-                        Text(AdmissibilityText.listLine(first))
-                            .tracking(0.3 * sf)
+                        AdmissibilityWrappedLine(line: AdmissibilityText.listLine(first), tracking: 0.3 * sf)
                     }
                     .font(.jbMono(.medium, size: 11 * sf))
                     .foregroundColor(QStageTheme.amber)
@@ -214,13 +216,122 @@ private struct SongCard: View {
         // A445 (par. 2.7) — prima `Int($0.bpm.rounded())`, che con un tempo oltre il campo di `Int` (1e19) fermava l'app
         // a ogni apertura della lista; ora il valore arrotondato si scrive con `ScreenNumber`, uguale a prima per ogni
         // valore ammesso (e la lista mostra questa riga solo per le canzoni ammesse).
-        let bpms = song.sections.map { $0.bpm.rounded() }
+        // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.6; 144 A, DECISIONI_MAURO_2026-12-01). Qui sopra «ora il
+        // valore arrotondato si scrive con `ScreenNumber`, uguale a prima per ogni valore ammesso» non vale piu': il tempo
+        // si scrive al decimo (`ScreenNumber` `.tenth`: 92,5 → «92.5»), e il minimo e il massimo si prendono sui valori
+        // al decimo (120,04 e 120 sono tutti e due «120»).
+        let bpms = song.sections.map { ($0.bpm * 10).rounded() / 10 }
         let lo = bpms.min()!, hi = bpms.max()!
-        let loText = ScreenNumber.text(lo, .rounded), hiText = ScreenNumber.text(hi, .rounded)
+        let loText = ScreenNumber.text(lo, .tenth), hiText = ScreenNumber.text(hi, .tenth)
         let bpm = (lo == hi) ? "\(loText) BPM" : "\(loText)–\(hiText) BPM"
         let metros = Set(song.sections.map { "\($0.beatsPerBar)/\($0.beatUnit)" })
         let first = song.sections[0]
         let metro = (metros.count == 1) ? metros.first! : "\(first.beatsPerBar)/\(first.beatUnit)"
         return "\(sec) · \(bpm) · \(metro)"
+    }
+}
+
+// MARK: - A446 · la riga ambra che va a capo solo dopo «·» (CD007 _2 §2.5; mandato A446, par. 2.4)
+
+/// Una riga «<campo> <valore> · allowed …» che va a capo solo dopo un «·»: i pezzi fra due «·» restano interi
+/// (`AdmissibilityText.wrapPieces`); la seconda riga parte dal bordo sinistro della riga, sotto la prima lettera; un
+/// pezzo piu' largo della riga va a capo dove deve. I testi non cambiano e non ricevono caratteri nuovi: ogni pezzo e' un
+/// `Text` e il pezzo che non e' l'ultimo porta il suo « ·». Per VoiceOver la riga e' una sola, col testo intero. Il
+/// carattere e il colore arrivano dalla vista che la contiene; `tracking` e' la spaziatura delle lettere. La usano la
+/// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il risultato dell'import (`ImportView`).
+struct AdmissibilityWrappedLine: View {
+    let line: String
+    var tracking: CGFloat = 0
+
+    var body: some View {
+        let pieces = AdmissibilityText.wrapPieces(line)
+        let dot = AdmissibilityText.dot
+        DotBreakLayout {
+            // Le due misure dello spazio fra i pezzi, nascoste: contano solo per la disposizione.
+            Text(verbatim: "\(dot) \(dot)").tracking(tracking).hidden()
+            Text(verbatim: dot).tracking(tracking).hidden()
+            ForEach(pieces.indices, id: \.self) { i in
+                Text(verbatim: i < pieces.count - 1 ? "\(pieces[i]) \(dot)" : pieces[i])
+                    .tracking(tracking)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: line))
+    }
+}
+
+/// La disposizione di `AdmissibilityWrappedLine`, col protocollo `Layout` di SwiftUI (iOS 16.0+,
+/// https://developer.apple.com/documentation/swiftui/layout). I primi due figli sono le misure, nascoste (`hidden()`: una
+/// vista nascosta non si disegna ma resta nella gerarchia e conta per la disposizione,
+/// https://developer.apple.com/documentation/swiftui/view/hidden()): lo spazio fra due pezzi e' la larghezza di «· ·»
+/// meno due volte quella di «·». Gli altri figli sono i pezzi, misurati alla loro dimensione ideale
+/// (`ProposedViewSize.unspecified`, https://developer.apple.com/documentation/swiftui/proposedviewsize/unspecified):
+/// ognuno sulla riga in corso se ci sta, se no a capo; un pezzo piu' largo della riga si propone largo quanto la riga e
+/// va a capo da se'. Mezzo punto di tolleranza per gli arrotondamenti della larghezza proposta.
+struct DotBreakLayout: Layout {
+    private struct Placement {
+        let index: Int
+        let origin: CGPoint
+        let proposal: ProposedViewSize
+    }
+
+    private static let tolerance: CGFloat = 0.5
+
+    private func arrange(width: CGFloat?, subviews: Subviews) -> (placements: [Placement], size: CGSize) {
+        guard subviews.count > 2 else { return ([], .zero) }
+        let gap = max(0, subviews[0].sizeThatFits(.unspecified).width - 2 * subviews[1].sizeThatFits(.unspecified).width)
+        let maxWidth = (width ?? .infinity) + DotBreakLayout.tolerance
+        var placements: [Placement] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+        var rowIsEmpty = true
+        for index in 2..<subviews.count {
+            let ideal = subviews[index].sizeThatFits(.unspecified)
+            if !rowIsEmpty && x + gap + ideal.width > maxWidth {
+                y += rowHeight
+                x = 0
+                rowHeight = 0
+                rowIsEmpty = true
+            }
+            var proposal = ProposedViewSize.unspecified
+            var size = ideal
+            if rowIsEmpty && ideal.width > maxWidth, let rowWidth = width {
+                proposal = ProposedViewSize(width: rowWidth, height: nil)
+                size = subviews[index].sizeThatFits(proposal)
+            }
+            let start = rowIsEmpty ? 0 : x + gap
+            placements.append(Placement(index: index, origin: CGPoint(x: start, y: y), proposal: proposal))
+            x = start + size.width
+            rowHeight = max(rowHeight, size.height)
+            usedWidth = max(usedWidth, x)
+            rowIsEmpty = false
+        }
+        return (placements, CGSize(width: usedWidth, height: y + rowHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for index in subviews.indices where index < 2 {
+            subviews[index].place(at: bounds.origin, proposal: .unspecified)
+        }
+        for p in arrange(width: proposal.width, subviews: subviews).placements {
+            subviews[p.index].place(at: CGPoint(x: bounds.minX + p.origin.x, y: bounds.minY + p.origin.y),
+                                    proposal: p.proposal)
+        }
+    }
+
+    /// La linea di base della prima riga, perche' il triangolo accanto (`HStack(alignment: .firstTextBaseline)`) stia
+    /// sulla prima riga. Il valore e' nelle coordinate di `bounds`, come nell'esempio di Apple (`bounds.minY - 10`,
+    /// https://developer.apple.com/documentation/swiftui/layout/explicitalignment(of:in:proposal:subviews:cache:)-3iqmu).
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize,
+                           subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline,
+              let first = arrange(width: proposal.width, subviews: subviews).placements.first else { return nil }
+        return bounds.minY + first.origin.y + subviews[first.index].dimensions(in: first.proposal)[.firstTextBaseline]
     }
 }

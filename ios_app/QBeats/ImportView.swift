@@ -174,7 +174,9 @@ struct ImportView: View {
                     ForEach(Array(result.rejectedSongs.enumerated()), id: \.offset) { _, rejected in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rejected.name)
-                            Text(rejected.line)
+                            // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — la seconda riga va a capo solo dopo un «·»
+                            // (`AdmissibilityWrappedLine`, in UI/QStage/SongListView.swift), col testo grande come prima.
+                            AdmissibilityWrappedLine(line: rejected.line)
                                 .font(.footnote)
                                 .foregroundColor(QStageTheme.amber)
                         }

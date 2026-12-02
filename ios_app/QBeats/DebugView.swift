@@ -310,7 +310,7 @@ struct DebugView: View {
                     HStack {
                         Text("BPM:")
                         Spacer()
-                        Text("\(Int(audioEngine.currentBPM))")
+                        Text(ScreenNumber.text(audioEngine.currentBPM, .tenth))   // A446 (seguito 1, par. 1; 144 A): prima `Int(audioEngine.currentBPM)`
                             .monospacedDigit()
                     }
                 }

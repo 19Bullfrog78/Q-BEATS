@@ -9,6 +9,9 @@ struct SectionEditorView: View {
     // Campo BPM digitabile: bozza testuale + focus. Il commit (parse + validazione) avviene
     // a fine digitazione (Done / perdita focus), MAI per-keystroke → si scrive libero.
     @State private var bpmText: String
+    /// A446 (mandato A446, par. 2.7; la cura di D1) — il testo che il campo mostrava dopo l'ultimo riallineamento al
+    /// modello: `commitBPM` scrive solo se `bpmText` e' diverso da questo (`SectionEditorSteps.typedBPMToWrite`).
+    @State private var bpmShownText: String
     @FocusState private var bpmFocused: Bool
 
     // Dominio del campo BPM = 20...400: UNA costante, condivisa da Stepper +/- e input scrivibile
@@ -22,16 +25,21 @@ struct SectionEditorView: View {
 
     init(section: Binding<SongSection>) {
         self._section = section
-        self._bpmText = State(initialValue: SectionEditorView.bpmText(section.wrappedValue.bpm))
+        let shown = SectionEditorView.bpmText(section.wrappedValue.bpm)
+        self._bpmText = State(initialValue: shown)
+        self._bpmShownText = State(initialValue: shown)
     }
 
     /// A445 (par. 2.7) — il tempo a schermo nell'editor (il campo e le righe delle sezioni di `SongEditorView`): per un
     /// valore ammesso troncato come prima (`Int(bpm)`), con `ScreenNumber`; per un valore fuori dall'ammissibile il valore
     /// della violazione (non sembra mai ammesso: 500,4 → «500.4», 1e19 → «1e+19»), senza conversioni a intero.
+    /// ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.1 e 2.6; 144 A, DECISIONI_MAURO_2026-12-01). Qui sopra «per un
+    /// valore ammesso troncato come prima (`Int(bpm)`)», «1e19 → «1e+19»» e «le righe delle sezioni di `SongEditorView`»
+    /// non valgono piu': un tempo ammesso si scrive al decimo (499,5 → «499.5»), un tempo «not valid» lascia il campo vuoto
+    /// (e «not valid» va accanto a «BPM»), e le righe di `SongEditorView` leggono `SectionEditorSteps.sectionRowLine`. La
+    /// regola sta in Models, `SectionEditorSteps.bpmFieldText` (per il banco); qui resta il nome di prima.
     static func bpmText(_ bpm: Double) -> String {
-        SectionAdmissibility.isAdmissibleBPM(bpm)
-            ? ScreenNumber.text(bpm, .truncated)
-            : AdmissibilityText.outsideValue(bpm, range: SectionAdmissibility.bpmRange)
+        SectionEditorSteps.bpmFieldText(bpm)
     }
 
     /// A445 (CD006 _3, 3.3: «Il campo sbagliato nell'editor», il valore in ambra) — il colore del valore di un campo.
@@ -63,6 +71,10 @@ struct SectionEditorView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // A446 (143 A, CD007 _2 §2.6; mandato A446, par. 2.5) — la barra in basso Songs · Shows · Media non c'e' neanche
+        // qui, comunque ci si arrivi (una sezione della lista o «Add Section»); come in `SongEditorView`
+        // (https://developer.apple.com/documentation/swiftui/view/toolbar(_:for:)).
+        .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
     }
 
@@ -72,7 +84,16 @@ struct SectionEditorView: View {
                 .font(.custom("JetBrainsMono-SemiBold", size: 16 * sf))
                 .foregroundColor(QStageTheme.text)
             HStack {
-                Text("BPM").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
+                // A446 (CD007 _2 §2.1; mandato A446, par. 2.1) — con un tempo «not valid» il campo e' vuoto e «not valid»
+                // sta accanto a «BPM», in ambra, come il metro sbagliato accanto a «Meter».
+                HStack(spacing: 8 * sf) {
+                    Text("BPM").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
+                    if AdmissibilityText.isNotValid(.bpm(section.bpm)) {
+                        Text(AdmissibilityText.notValid)
+                            .font(.jbMono(.bold, size: 15 * sf))
+                            .foregroundColor(QStageTheme.amber)
+                    }
+                }
                 Spacer()
                 TextField("", text: $bpmText)
                     .keyboardType(.numberPad)
@@ -101,12 +122,12 @@ struct SectionEditorView: View {
                         onIncrement: {
                             commitBPM()
                             section.bpm = SectionEditorSteps.steppedBPM(section.bpm, by: 1)
-                            bpmText = SectionEditorView.bpmText(section.bpm)
+                            realignBPMText(section.bpm)
                         },
                         onDecrement: {
                             commitBPM()
                             section.bpm = SectionEditorSteps.steppedBPM(section.bpm, by: -1)
-                            bpmText = SectionEditorView.bpmText(section.bpm)
+                            realignBPMText(section.bpm)
                         })
                     .labelsHidden()
                     .fixedSize()
@@ -116,7 +137,7 @@ struct SectionEditorView: View {
             }
             .onChange(of: section.bpm) { newValue in
                 // +/- (o revert) ha mosso il modello: riallinea il testo SOLO se non sto digitando.
-                if !bpmFocused { bpmText = SectionEditorView.bpmText(newValue) }
+                if !bpmFocused { realignBPMText(newValue) }
             }
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -138,12 +159,25 @@ struct SectionEditorView: View {
     /// valore corrente del modello (sempre in-range)» non valgono piu': il dominio e' l'ammissibile (20...500,
     /// `SectionEditorSteps.acceptsTypedBPM`), e il valore del modello puo' essere fuori (una canzone importata prima di
     /// A445): il revert lo lascia com'e', fuori, e il testo lo scrive col valore della violazione (`bpmText`).
+    /// ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.7; VERIFICA_REFEREE_CD007_2026-12-01, par. 2, D1). Qui sopra
+    /// «In-range → accetta» non vale piu' da solo: il commit scrive solo se il testo e' diverso da quello che il campo
+    /// mostrava dopo l'ultimo riallineamento al modello (`bpmShownText`; la regola e' `SectionEditorSteps.typedBPMToWrite`).
+    /// Prima aprire una sezione a 499,5 e tornare indietro con «SONG» o «DONE» scriveva 499 senza un gesto dell'utente;
+    /// ora, col testo uguale, `section.bpm` non cambia, con nessun valore.
     private func commitBPM() {
-        let trimmed = bpmText.trimmingCharacters(in: .whitespaces)
-        if let v = Int(trimmed), SectionEditorSteps.acceptsTypedBPM(v) {
-            section.bpm = Double(v)
+        if let typed = SectionEditorSteps.typedBPMToWrite(text: bpmText, shown: bpmShownText) {
+            section.bpm = typed
         }
-        bpmText = SectionEditorView.bpmText(section.bpm)   // riallinea SEMPRE il testo al modello (valore accettato o revert)
+        realignBPMText(section.bpm)   // riallinea SEMPRE il testo al modello (valore accettato o revert)
+    }
+
+    /// A446 (mandato A446, par. 2.7) — il riallineamento del campo al modello: il testo del campo e il testo «mostrato»
+    /// con cui `commitBPM` confronta. Lo chiamano il commit, i passi + e −, e il cambio del modello fuori dalla digitazione;
+    /// all'apertura lo fa `init`.
+    private func realignBPMText(_ bpm: Double) {
+        let text = SectionEditorView.bpmText(bpm)
+        bpmText = text
+        bpmShownText = text
     }
 
     private func meterAccents(_ sf: CGFloat) -> some View {
@@ -159,13 +193,27 @@ struct SectionEditorView: View {
                 HStack(spacing: 8 * sf) {
                     Text("Meter").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
                     if !SectionAdmissibility.isAdmissibleBeatsPerBar(section.beatsPerBar) {
-                        Text("\(section.beatsPerBar)/\(section.beatUnit)")
+                        // A446 (CD007 _2 §2.1) — un metro «not valid» si scrive «not valid», senza «/<unita'>».
+                        Text(AdmissibilityText.isNotValid(.meter(beatsPerBar: section.beatsPerBar,
+                                                                 beatUnit: section.beatUnit))
+                             ? AdmissibilityText.notValid
+                             : "\(section.beatsPerBar)/\(section.beatUnit)")
                             .font(.jbMono(.bold, size: 15 * sf))
                             .foregroundColor(QStageTheme.amber)
                     }
                 }
             }
-            AccentDisplay(beatsPerBar: Int(section.beatsPerBar), pattern: section.accentPattern, sf: sf)
+            // A446 (CD007 _2 §2.3; mandato A446, par. 2.3) — col metro fuori dai limiti le caselle e la loro legenda non si
+            // disegnano; al loro posto la riga «Pick a meter to see the accents.», JetBrains Mono Regular 12, grigia
+            // (`QStageTheme.text2`), senza icona. Scelto un metro della lista, tornano le caselle del metro nuovo.
+            switch SectionEditorSteps.accentArea(beatsPerBar: section.beatsPerBar) {
+            case .cells:
+                AccentDisplay(beatsPerBar: Int(section.beatsPerBar), pattern: section.accentPattern, sf: sf)
+            case .pickAMeter:
+                Text(AdmissibilityText.pickAMeter)
+                    .font(.jbMono(.regular, size: 12 * sf))
+                    .foregroundColor(QStageTheme.text2)
+            }
         } header: {
             Text("Meter & Accents").font(.jbMono(.medium, size: 10 * sf)).textCase(.uppercase).foregroundColor(QStageTheme.text2)
         } footer: {
@@ -201,7 +249,14 @@ struct SectionEditorView: View {
                     Spacer()
                     // A445 (par. 2.5) — «∞» per il loop (-1), come prima; un altro valore fuori dall'ammissibile si scrive
                     // col suo numero («×-2», «×0», «×1500»), in ambra.
-                    Text(section.repetitions == SectionAdmissibility.loopRepetitions ? "∞" : "×\(section.repetitions)")
+                    // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.1; CD007 _2 §2.1). Qui sopra «si scrive col suo
+                    // numero» non vale per un numero di piu' di 4 cifre («×10000», «×9223372036854775807»): al suo posto
+                    // «not valid», in ambra.
+                    Text(section.repetitions == SectionAdmissibility.loopRepetitions
+                         ? "∞"
+                         : (AdmissibilityText.isNotValid(.repetitions(section.repetitions))
+                            ? AdmissibilityText.notValid
+                            : "×\(section.repetitions)"))
                         .font(.custom("JetBrainsMono-Bold", size: 16 * sf))
                         .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleRepetitions(section.repetitions)))
                 }
@@ -215,7 +270,11 @@ struct SectionEditorView: View {
                 HStack {
                     Text("Subdivision").font(.jbMono(.medium, size: 15 * sf)).foregroundColor(QStageTheme.text2)
                     Spacer()
-                    Text("×\(section.subdivisionMultiplier)")
+                    // A446 (CD007 _2 §2.1) — «not valid» al posto di un numero di piu' di 4 cifre: con un UInt8 non
+                    // capita, la regola e' la stessa degli altri campi.
+                    Text(AdmissibilityText.isNotValid(.subdivision(section.subdivisionMultiplier))
+                         ? AdmissibilityText.notValid
+                         : "×\(section.subdivisionMultiplier)")
                         .font(.jbMono(.bold, size: 16 * sf))
                         .foregroundColor(valueColor(SectionAdmissibility.isAdmissibleSubdivision(section.subdivisionMultiplier)))
                 }
@@ -306,10 +365,14 @@ struct SectionEditorView: View {
     /// A445 (par. 2.5, 2.7) — il testo dello swing: con suddivisione 2, o con uno swing fuori dall'ammissibile (lo si vede
     /// anche con un'altra suddivisione), la percentuale; altrimenti «—» come prima. Ammesso: troncato come prima
     /// (`Int(swingRatio * 100)`) con `ScreenNumber`; fuori: il valore della violazione («90%», «75.01%»).
+    /// ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.1; CD007 _2 §2.1). Qui sopra «fuori: il valore della violazione»
+    /// non vale per uno swing «not valid» (oltre 4 cifre prima del punto, o non finito: 100 → «10000%»): al suo posto
+    /// «not valid», senza «%».
     private var swingText: String {
         let swing = section.swingRatio
         let admissible = SectionAdmissibility.isAdmissibleSwing(swing)
         guard section.subdivisionMultiplier == 2 || !admissible else { return "—" }
+        if AdmissibilityText.isNotValid(.swing(swing)) { return AdmissibilityText.notValid }
         let range = SectionAdmissibility.swingRange
         let value = admissible
             ? ScreenNumber.text(swing * 100, .truncated)
@@ -337,6 +400,10 @@ struct SectionEditorView: View {
 // `SectionAdmissibility.accentCellCount(beatsPerBar:)` (Models, col suo banco): il metro se sta fra 0 e il massimo
 // ammesso, se no il massimo. Prima una sezione con 4294967295 battiti (un file importato prima di A445) faceva
 // costruire una cella per battito. Nessun dato cambia; il metro sbagliato si vede in ambra accanto a «Meter».
+// ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.3; CD007 _2 §2.3). Qui sopra «per un metro fuori misura: le celle
+// sono al massimo quelle di un metro ammesso» non vale piu' per l'editor: con un metro fuori dai limiti questa vista
+// non si disegna (`SectionEditorSteps.accentArea`), e al suo posto c'e' la riga «Pick a meter to see the accents.».
+// `accentCellCount` resta qui come protezione (VERIFICA_REFEREE_CD007-2_2026-12-01, par. 1).
 private struct AccentDisplay: View {
     let beatsPerBar: Int
     let pattern: [UInt8]

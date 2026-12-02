@@ -28,7 +28,7 @@ struct TeleprompterCapsuleView: View {
             default:
                 if session.currentSectionName.isEmpty {
                     VStack(spacing: 4) {
-                        Text(ScreenNumber.text(session.currentBPM, .rounded))   // A445 (par. 2.7): prima `Int(session.currentBPM.rounded())`
+                        Text(ScreenNumber.text(session.currentBPM, .tenth))   // A445 (par. 2.7): prima `Int(session.currentBPM.rounded())`; A446 (144 A): al decimo
                             .font(.jbMono(.bold, size: 48 * scaleFactor))
                             .foregroundColor(Color.white.opacity(0.55))
                         Text("BPM")

@@ -29,6 +29,8 @@ enum AdmissibilityText {
     }
 
     /// «<campo> <valore> · allowed <min>–<max>», senza il «+N more».
+    /// A446 (seguito 1 del referee, par. 3.2) — resta col numero vero, anche enorme («BPM 1e+19 · …»): la legge il
+    /// registro dell'import (`QBeatsBackupManager`). A schermo si legge `screenLine`, che scrive «not valid».
     static func violationLine(_ violation: AdmissibilityViolation) -> String {
         violationLine(violation.value)
     }
@@ -60,15 +62,17 @@ enum AdmissibilityText {
     }
 
     /// La seconda riga di una canzone rifiutata: la prima violazione e, se ce ne sono altre, « · +N more».
+    /// A446 — la riga a schermo (`screenLine`: «BPM not valid · allowed 20–500 · +1 more» per un numero enorme).
     static func rejectedSongLine(first: AdmissibilityViolation, others: Int) -> String {
-        violationLine(first) + moreSuffix(others)
+        screenLine(first.value) + moreSuffix(others)
     }
 
     // MARK: 3.2 — lo show che entra senza una canzone
 
-    /// «Sagra · 11 of 12 songs».
+    /// «Sagra · 11 of 12 songs»; lo show rimasto senza canzoni, qualunque fosse il totale, «Sagra · no songs» (A446,
+    /// CD007 _2 §2.2).
     static func showShortened(name: String, remaining: Int, original: Int) -> String {
-        "\(name) \(dot) \(remaining) of \(original) songs"
+        remaining == 0 ? "\(name) \(dot) \(noSongs)" : "\(name) \(dot) \(remaining) of \(original) songs"
     }
 
     /// «Without #5 Highway Star» · «Without #5 Highway Star, #9 Odd Song» · «Without #5 Highway Star and 2 more».
@@ -97,14 +101,94 @@ enum AdmissibilityText {
     static let untitledSection = "Untitled"
 
     /// La seconda riga nella lista delle canzoni: «Unavailable: BPM 640 · allowed 20–500» (senza «+N more»).
+    /// A446 — con la riga a schermo (`screenLine`): «Unavailable: BPM not valid · allowed 20–500».
     static func listLine(_ first: AdmissibilityViolation) -> String {
-        "\(unavailable): " + violationLine(first)
+        "\(unavailable): " + screenLine(first.value)
     }
 
     /// Il dettaglio della testata dell'editor: «Chorus · BPM 640 · allowed 20–500».
+    /// A446 — con la riga a schermo (`screenLine`): «Chorus · BPM not valid · allowed 20–500».
     static func editorDetail(_ first: AdmissibilityViolation) -> String {
         let name = first.sectionName.isEmpty ? untitledSection : first.sectionName
-        return "\(name) \(dot) " + violationLine(first)
+        return "\(name) \(dot) " + screenLine(first.value)
+    }
+
+    // MARK: - A446 · CD007 NEL CODICE (01/12/2026) — «not valid», «no songs», la riga al posto delle caselle, gli a capo
+    //
+    // TESTO CD007 _2 — firmato da Mauro il 01/12/2026
+    // (CD007_2026-12-01_DOPO-A445_2.md, §2.1, §2.2, §2.3; DECISIONI_MAURO_2026-12-01, D2: «frasi ok»). Il trattino, il
+    // punto in mezzo e il segno × restano quelli di CD006 (U+2013, U+00B7, U+00D7).
+
+    /// Al posto di un numero che non si scrive (CD007 _2 §2.1).
+    static let notValid = "not valid"
+    /// Lo show entrato senza canzoni (CD007 _2 §2.2): «Sagra · no songs».
+    static let noSongs = "no songs"
+    /// Al posto delle caselle degli accenti, col metro fuori dai limiti (CD007 _2 §2.3).
+    static let pickAMeter = "Pick a meter to see the accents."
+
+    /// Il nome del campo, come nell'editor e nelle righe (CD006 _3, §2 regola 4): BPM, Meter, Repeat, Subdivision, Swing.
+    static func fieldName(_ field: AdmissibleField) -> String {
+        switch field {
+        case .bpm: return "BPM"
+        case .meter: return "Meter"
+        case .repetitions: return "Repeat"
+        case .subdivision: return "Subdivision"
+        case .swing: return "Swing"
+        }
+    }
+
+    /// «BPM not valid», «Meter not valid», …: il nome del campo e «not valid».
+    static func notValidField(_ field: AdmissibleField) -> String {
+        "\(fieldName(field)) \(notValid)"
+    }
+
+    /// Il posto solo che decide «numero o not valid» (CD007 _2 §2.1; mandato A446, par. 2.1). Il valore, scritto come in
+    /// `violationLine` (BPM e Swing con `outsideValue`, al piu' tre decimali verso fuori; gli interi col loro numero), ha
+    /// piu' di 4 cifre prima del punto (il segno non conta), oppure non e' finito. Un valore oltre 10^15 in valore
+    /// assoluto, che `outsideValue` scrive nella forma di Swift («1e+19»), ha piu' di 4 cifre prima del punto. Per il
+    /// metro contano tutti e due i numeri, i battiti e l'unita'.
+    static func isNotValid(_ value: AdmissibilityValue) -> Bool {
+        switch value {
+        case .bpm(let bpm):
+            return writtenTooLong(bpm, range: SectionAdmissibility.bpmRange)
+        case .swing(let swingRatio):
+            let r = SectionAdmissibility.swingRange
+            return writtenTooLong(swingRatio * 100, range: (r.lowerBound * 100)...(r.upperBound * 100))
+        case .meter(let beatsPerBar, let beatUnit):
+            return beatsPerBar > longestWrittenInteger || beatUnit > longestWrittenInteger
+        case .repetitions(let repetitions):
+            return repetitions.magnitude > UInt(longestWrittenInteger)
+        case .subdivision(let multiplier):
+            return UInt32(multiplier) > longestWrittenInteger
+        }
+    }
+
+    /// La riga a schermo di un valore sbagliato: `violationLine`, salvo un valore «not valid» (`isNotValid`), che si scrive
+    /// «<campo> not valid · allowed …» («BPM not valid · allowed 20–500»): al posto del numero, senza «%» dopo «not
+    /// valid» per lo Swing, senza «/<unita'>» per il Meter, senza «×» davanti per Repeat e Subdivision. La leggono il
+    /// risultato dell'import, la riga della lista di Q-Stage e la testata dell'editor.
+    static func screenLine(_ value: AdmissibilityValue) -> String {
+        let line = violationLine(value)
+        guard isNotValid(value), let cut = line.range(of: " \(dot) ") else { return line }
+        return notValidField(value.field) + String(line[cut.lowerBound...])
+    }
+
+    /// I pezzi di una riga «… · …» per gli a capo (CD007 _2 §2.5; mandato A446, par. 2.4): la riga divisa a « · ».
+    /// Rimessi insieme con « · » danno la riga di partenza, a byte. La schermata va a capo solo fra un pezzo e l'altro,
+    /// dopo il «·»; i testi non cambiano.
+    static func wrapPieces(_ line: String) -> [String] {
+        line.components(separatedBy: " \(dot) ")
+    }
+
+    /// 9999: il numero piu' lungo che si scrive ancora (4 cifre).
+    private static let longestWrittenInteger: UInt32 = 9999
+
+    /// Il valore scritto da `outsideValue` ha piu' di 4 cifre prima del punto, o non e' finito.
+    private static func writtenTooLong(_ value: Double, range: ClosedRange<Double>) -> Bool {
+        guard value.isFinite, abs(value) < 1e15 else { return true }
+        let written = outsideValue(value, range: range)
+        let unsigned = written.hasPrefix("-") ? written.dropFirst() : Substring(written)
+        return unsigned.prefix { $0 != "." }.count > 4
     }
 
     // MARK: - Il valore di una violazione (par. 2.7)

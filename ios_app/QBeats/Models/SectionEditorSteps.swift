@@ -36,4 +36,65 @@ enum SectionEditorSteps {
     static func acceptsTypedBPM(_ value: Int) -> Bool {
         SectionAdmissibility.bpmRange.contains(Double(value))
     }
+
+    // MARK: - A446 · CD007 NEL CODICE (01/12/2026) — il campo BPM, le righe delle sezioni, le caselle (mandato, par. 2)
+
+    /// Il testo del campo BPM dell'editor della sezione, e il tempo delle righe delle sezioni di EDIT SONG: un tempo
+    /// ammesso al decimo (144 A: 499,5 → «499.5», `ScreenNumber` `.tenth`); un tempo fuori dall'ammissibile col valore
+    /// della violazione («640», «500.4»); un tempo «not valid» (CD007 _2 §2.1) vuoto, e «not valid» si scrive accanto
+    /// all'etichetta «BPM».
+    static func bpmFieldText(_ bpm: Double) -> String {
+        if SectionAdmissibility.isAdmissibleBPM(bpm) { return ScreenNumber.text(bpm, .tenth) }
+        if AdmissibilityText.isNotValid(.bpm(bpm)) { return "" }
+        return AdmissibilityText.outsideValue(bpm, range: SectionAdmissibility.bpmRange)
+    }
+
+    /// Il campo BPM scrive nel modello solo se l'utente ha cambiato il testo (mandato A446, par. 2.7; la cura di D1).
+    /// `shown` e' il testo che il campo mostrava dopo l'ultimo riallineamento al modello. Testo uguale: niente, con
+    /// qualunque valore (ammesso coi decimali, fuori misura, «not valid»). Testo cambiato: le regole di prima, un intero
+    /// ammesso si scrive (`acceptsTypedBPM`), tutto il resto no (e il campo torna al testo del modello).
+    static func typedBPMToWrite(text: String, shown: String) -> Double? {
+        guard text != shown else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let value = Int(trimmed), acceptsTypedBPM(value) else { return nil }
+        return Double(value)
+    }
+
+    /// La riga di una sezione in EDIT SONG: «<tempo> BPM · <metro> · <ripetizioni>», come prima. Un campo «not valid»
+    /// (CD007 _2 §2.1) si scrive col nome del campo e «not valid», come nell'editor della sezione (seguito 1 del referee,
+    /// par. 3.3; la forma e' di CC, «Per CD»): «BPM not valid · 4/4 · ×2», «120 BPM · Meter not valid · ×2»,
+    /// «120 BPM · 4/4 · Repeat not valid». Un campo che non e' «not valid» resta com'era («640 BPM», «19/4», «×-2», «∞»).
+    static func sectionRowLine(_ section: SongSection) -> String {
+        let dot = AdmissibilityText.dot
+        let tempo = AdmissibilityText.isNotValid(.bpm(section.bpm))
+            ? AdmissibilityText.notValidField(.bpm)
+            : "\(bpmFieldText(section.bpm)) BPM"
+        let meter: String
+        if !SectionAdmissibility.isAdmissibleBeatsPerBar(section.beatsPerBar)
+            && AdmissibilityText.isNotValid(.meter(beatsPerBar: section.beatsPerBar, beatUnit: section.beatUnit)) {
+            meter = AdmissibilityText.notValidField(.meter)
+        } else {
+            meter = TimeSignature.matching(section)?.label ?? "\(section.beatsPerBar)/\(section.beatUnit)"
+        }
+        let repeats: String
+        if section.repetitions == SectionAdmissibility.loopRepetitions {
+            repeats = "\u{221E}"
+        } else if AdmissibilityText.isNotValid(.repetitions(section.repetitions)) {
+            repeats = AdmissibilityText.notValidField(.repetitions)
+        } else {
+            repeats = "\(AdmissibilityText.times)\(section.repetitions)"
+        }
+        return "\(tempo) \(dot) \(meter) \(dot) \(repeats)"
+    }
+
+    /// La parte degli accenti nell'editor della sezione (CD007 _2 §2.3): le caselle col metro ammesso; col metro fuori
+    /// dai limiti, al posto delle caselle e della loro legenda, la riga «Pick a meter to see the accents.».
+    enum AccentArea: Equatable, Sendable {
+        case cells
+        case pickAMeter
+    }
+
+    static func accentArea(beatsPerBar: UInt32) -> AccentArea {
+        SectionAdmissibility.isAdmissibleBeatsPerBar(beatsPerBar) ? .cells : .pickAMeter
+    }
 }

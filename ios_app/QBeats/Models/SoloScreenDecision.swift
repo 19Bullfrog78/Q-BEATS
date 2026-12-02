@@ -89,10 +89,15 @@ enum SoloScreenDecision {
 
     /// «121 · 4/4»: il BPM arrotondato come in K (`Int(bpm.rounded())`: 180,5 → 181), la metrica dai due numeri
     /// della sezione (`MeterLabel`). Senza sezione, vuoto.
+    /// ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.6; 144 A, DECISIONI_MAURO_2026-12-01). Qui sopra «il BPM
+    /// arrotondato come in K (`Int(bpm.rounded())`: 180,5 → 181)» non vale piu': il tempo si scrive al decimo, come in
+    /// tutti gli schermi (`ScreenNumber` `.tenth`: 180,5 → «180.5 · 9/8»).
     static func tempoLine(bpm: Double?, beatsPerBar: UInt32?, beatUnit: UInt32?) -> String {
         guard let bpm, let beatsPerBar, let beatUnit, bpm.isFinite else { return "" }
         // A445 (par. 2.7): prima `"\(Int(bpm.rounded()))"`; stessa stringa per ogni valore nel campo di `Int`.
-        return ScreenNumber.text(bpm, .rounded) + tempoSeparator + MeterLabel.text(beatsPerBar: beatsPerBar, beatUnit: beatUnit)
+        // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.6). Qui sopra «stessa stringa per ogni valore nel campo di
+        // `Int`» non vale piu': un tempo coi decimali prende il decimo (180,5 → «180.5»; prima «181»).
+        return ScreenNumber.text(bpm, .tenth) + tempoSeparator + MeterLabel.text(beatsPerBar: beatsPerBar, beatUnit: beatUnit)
     }
 
     /// Lo show in testata: come è scritto; se manca o è di soli spazi, vuoto (D6).

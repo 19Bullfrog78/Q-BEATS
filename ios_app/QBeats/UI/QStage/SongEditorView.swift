@@ -100,6 +100,11 @@ struct SongEditorView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // A446 (143 A, CD007 _2 §2.6; mandato A446, par. 2.5) — negli editor la barra in basso Songs · Shows · Media non
+        // c'e'; torna nelle liste. Lo stesso modificatore della barra in alto, sulla barra delle schede (`toolbar(_:for:)`,
+        // iOS 16.0+: la visibilita' sale al contenitore piu' vicino che disegna quella barra, qui il `TabView` di
+        // `QStageRootView`; https://developer.apple.com/documentation/swiftui/view/toolbar(_:for:)).
+        .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
     }
 
@@ -137,10 +142,12 @@ private struct SectionRow: View {
     // per un tempo fuori dall'ammissibile il valore della violazione (non sembra mai ammesso: 500,4 → «500.4», 1e19 →
     // «1e+19»), senza conversioni a intero (`SectionEditorView.bpmText`). Le ripetizioni: «∞» per il loop (-1), come
     // prima; un altro valore sotto zero, fuori dall'ammissibile (-2), da A445 si scrive «×-2» (prima «∞»).
+    // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.1 e 2.6; seguito 1 del referee, par. 3.3). Qui sopra «per un
+    // valore ammesso come prima (`Int(section.bpm)`, troncato)» e «1e19 → «1e+19»» non valgono piu': un tempo ammesso si
+    // scrive al decimo (499,5 → «499.5 BPM»), e un campo «not valid» col nome del campo e «not valid» («BPM not valid»,
+    // «Meter not valid», «Repeat not valid»). La riga sta in Models, `SectionEditorSteps.sectionRowLine` (per il banco).
     private var meta: String {
-        let sig = TimeSignature.matching(section)?.label ?? "\(section.beatsPerBar)/\(section.beatUnit)"
-        let reps = section.repetitions == SectionAdmissibility.loopRepetitions ? "∞" : "×\(section.repetitions)"
-        return "\(SectionEditorView.bpmText(section.bpm)) BPM · \(sig) · \(reps)"
+        SectionEditorSteps.sectionRowLine(section)
     }
 }
 
@@ -162,7 +169,8 @@ private struct UnavailableBanner: View {
             Text(AdmissibilityText.fixIt)
                 .font(.jbMono(.regular, size: 12 * sf))
                 .foregroundColor(Color.white.opacity(0.86))
-            Text(detail)
+            // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — il dettaglio va a capo solo dopo un «·».
+            AdmissibilityWrappedLine(line: detail)
                 .font(.jbMono(.regular, size: 12 * sf))
                 .foregroundColor(QStageTheme.amber)
         }

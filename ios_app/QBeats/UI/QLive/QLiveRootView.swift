@@ -231,7 +231,7 @@ struct QLiveRootView: View {
             let canzone = runner.currentSong?.name ?? ""
             let meta: String
             if let sez = runner.currentSection {
-                meta = "\(sez.name) \u{00B7} \(ScreenNumber.text(sez.bpm, .rounded)) \u{00B7} \(sez.beatsPerBar)/\(sez.beatUnit)"   // A445 (par. 2.7): prima `Int(sez.bpm.rounded())`
+                meta = "\(sez.name) \u{00B7} \(ScreenNumber.text(sez.bpm, .tenth)) \u{00B7} \(sez.beatsPerBar)/\(sez.beatUnit)"   // A445 (par. 2.7): prima `Int(sez.bpm.rounded())`; A446 (144 A): al decimo
             } else {
                 meta = ""
             }

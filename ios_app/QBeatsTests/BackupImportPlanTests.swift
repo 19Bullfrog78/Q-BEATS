@@ -96,7 +96,7 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(p.setlists.count, 1)
         XCTAssertEqual(p.setlists.first?.songIDs.count, 0)
         let short = try XCTUnwrap(p.shortenedShows.first)
-        XCTAssertEqual(short.headline, "All out \u{00B7} 0 of 2 songs")
+        XCTAssertEqual(short.headline, "All out \u{00B7} no songs")
         XCTAssertEqual(short.without, "Without #1 X, #2 Y")
     }
 
@@ -190,14 +190,14 @@ final class BackupImportPlanTests: XCTestCase {
             "Subdivision \u{00D7}6 \u{00B7} allowed \u{00D7}1\u{2013}\u{00D7}4",
             "Swing 90% \u{00B7} allowed 50\u{2013}75%",
             "Repeat \u{00D7}0 \u{00B7} allowed \u{00D7}1\u{2013}\u{00D7}999",
-            "BPM 1e+19 \u{00B7} allowed 20\u{2013}500",
+            "BPM not valid \u{00B7} allowed 20\u{2013}500",
             "BPM 640 \u{00B7} allowed 20\u{2013}500 \u{00B7} +1 more",
         ])
         XCTAssertEqual(AdmissibilityText.songsNotImported(p.rejected.count), "8 songs not imported")
         XCTAssertEqual(p.setlists.map(\.name), ["Sagra", "Alte velocita'", "Tutte fuori"])
         XCTAssertEqual(p.setlists.map(\.songIDs.count), [9, 3, 0])
         XCTAssertEqual(p.shortenedShows.map(\.headline), ["Sagra \u{00B7} 9 of 12 songs",
-                                                          "Tutte fuori \u{00B7} 0 of 8 songs"])
+                                                          "Tutte fuori \u{00B7} no songs"])
         XCTAssertEqual(p.shortenedShows.map(\.without), ["Without #5 Highway Star and 2 more",
                                                          "Without #1 Highway Star and 7 more"])
         XCTAssertEqual(p.shortenedShows.first?.removed.map(\.position) ?? [], [5, 9, 11])
@@ -239,7 +239,7 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(p.rejected.map(\.name), ["Highway Star", "Odd Song", "Swingy", "Zero"])
         XCTAssertEqual(p.setlists.map(\.name), ["Vecchio", "Tutte spente"])
         XCTAssertEqual(p.shortenedShows.map(\.headline), ["Vecchio \u{00B7} 2 of 6 songs",
-                                                          "Tutte spente \u{00B7} 0 of 4 songs"])
+                                                          "Tutte spente \u{00B7} no songs"])
         // Sul telefono (importate con la build di oggi), le stesse canzoni sono non ammesse dove compaiono.
         let catalog = m.songs.map(\.song)
         let vecchio = try XCTUnwrap(m.setlists.first?.setlist)

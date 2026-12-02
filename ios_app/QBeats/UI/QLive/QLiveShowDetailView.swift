@@ -583,6 +583,9 @@ struct QLiveShowDetailView: View {
     // «disabled» del Design System (lo stesso valore del tasto START spento, `startButton`), e a destra, al posto di
     // «640 · 4/4», il triangolo ambra e «Unavailable», accesi, in JetBrains Mono 12 (`QStageTheme.amber` = #f5b820). La riga
     // non ha gesti, come prima. Il tempo delle righe ammesse con `ScreenNumber` (arrotondato come prima).
+    // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.6; 144 A, DECISIONI_MAURO_2026-12-01). Qui sopra «(arrotondato
+    // come prima)» non vale piu': il tempo si scrive al decimo (`ScreenNumber` `.tenth`: 92,5 → «92.5 · 4/4»), uguale
+    // dappertutto.
     private func songRow(_ row: ShowDetailRow) -> some View {
         let song = row.song
         let section = song.sections.first
@@ -619,7 +622,7 @@ struct QLiveShowDetailView: View {
                 .foregroundColor(QStageTheme.amber)
                 .lineLimit(1)
             } else if let section {
-                Text("\(ScreenNumber.text(section.bpm, .rounded)) · \(section.beatsPerBar)/\(section.beatUnit)")
+                Text("\(ScreenNumber.text(section.bpm, .tenth)) · \(section.beatsPerBar)/\(section.beatUnit)")
                     .font(.jbMono(.regular, size: 12))
                     .tracking(0.3)
                     .foregroundColor(.white.opacity(0.7))

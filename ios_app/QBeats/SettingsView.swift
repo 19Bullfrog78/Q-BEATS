@@ -61,7 +61,7 @@ struct SettingsView: View {
                         HStack {
                             Text("BPM")
                             Spacer()
-                            Text(String(format: "%.1f", audioEngine.currentBPM))
+                            Text(ScreenNumber.text(audioEngine.currentBPM, .tenth))   // A446 (seguito 1, par. 1; 144 A): prima `String(format: "%.1f", …)`
                                 .foregroundColor(.primary)
                                 .monospacedDigit()
                         }

@@ -66,7 +66,7 @@ struct LiveHeaderView: View {
                     .font(.system(size: 13 * scaleFactor))
 
                 HStack(spacing: 3) {
-                    Text(ScreenNumber.text(session.currentBPM, .rounded))   // A445 (par. 2.7): prima `Int(session.currentBPM.rounded())`
+                    Text(ScreenNumber.text(session.currentBPM, .tenth))   // A445 (par. 2.7): prima `Int(session.currentBPM.rounded())`; A446 (144 A): al decimo
                         .font(.jbMono(.regular, size: 17 * scaleFactor))
                         .foregroundColor(Color.white.opacity(0.50))
 

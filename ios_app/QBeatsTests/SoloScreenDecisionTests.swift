@@ -212,16 +212,16 @@ final class SoloScreenDecisionTests: XCTestCase {
     // MARK: - Tempo e metrica
 
     func testTheTempoLineRoundsTheBPMLikeKAndWritesTheMeter() {
-        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 180.5, beatsPerBar: 9, beatUnit: 8), "181 \u{00B7} 9/8")
+        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 180.5, beatsPerBar: 9, beatUnit: 8), "180.5 \u{00B7} 9/8")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 121, beatsPerBar: 4, beatUnit: 4), "121 \u{00B7} 4/4")
-        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 160.5, beatsPerBar: 5, beatUnit: 8), "161 \u{00B7} 5/8")
-        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 110.5, beatsPerBar: 6, beatUnit: 4), "111 \u{00B7} 6/4")
+        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 160.5, beatsPerBar: 5, beatUnit: 8), "160.5 \u{00B7} 5/8")
+        XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 110.5, beatsPerBar: 6, beatUnit: 4), "110.5 \u{00B7} 6/4")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 84, beatsPerBar: 3, beatUnit: 4), "84 \u{00B7} 3/4")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: nil, beatsPerBar: 4, beatUnit: 4), "")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 120, beatsPerBar: nil, beatUnit: 4), "")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: 120, beatsPerBar: 4, beatUnit: nil), "")
         XCTAssertEqual(SoloScreenDecision.tempoLine(bpm: Double.nan, beatsPerBar: 4, beatUnit: 4), "")
-        XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), bpm: 180.5, beats: 9, unit: 8).tempoLine, "181 \u{00B7} 9/8")
+        XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), bpm: 180.5, beats: 9, unit: 8).tempoLine, "180.5 \u{00B7} 9/8")
         XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), bpm: nil, beats: nil, unit: nil).tempoLine, "")
     }
 
