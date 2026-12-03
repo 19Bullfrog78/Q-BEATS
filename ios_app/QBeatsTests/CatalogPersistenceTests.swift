@@ -7,6 +7,17 @@ import XCTest
 
 final class CatalogPersistenceTests: XCTestCase {
 
+    // A448, commit 0: la misura dei tempi (CatalogTiming).
+    override func setUp() {
+        super.setUp()
+        CatalogTiming.shared.begin(name)
+    }
+
+    override func tearDown() {
+        CatalogTiming.shared.end()
+        super.tearDown()
+    }
+
     private typealias D = CatalogTestData
 
     // MARK: a) la decisione del 2.2, tutte le 27 combinazioni

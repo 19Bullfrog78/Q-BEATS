@@ -7,6 +7,17 @@ import XCTest
 
 final class CatalogTestBenchTests: XCTestCase {
 
+    // A448, commit 0: la misura dei tempi (CatalogTiming).
+    override func setUp() {
+        super.setUp()
+        CatalogTiming.shared.begin(name)
+    }
+
+    override func tearDown() {
+        CatalogTiming.shared.end()
+        super.tearDown()
+    }
+
     private typealias D = CatalogTestData
     private typealias B = CatalogTestBench
 

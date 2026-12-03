@@ -6,6 +6,17 @@ import XCTest
 
 final class CatalogAlertTests: XCTestCase {
 
+    // A448, commit 0: la misura dei tempi (CatalogTiming).
+    override func setUp() {
+        super.setUp()
+        CatalogTiming.shared.begin(name)
+    }
+
+    override func tearDown() {
+        CatalogTiming.shared.end()
+        super.tearDown()
+    }
+
     private let failure = CatalogSaveFailure(file: "songs.json", error: "prova", temporaryLeft: nil,
                                              originalLocation: nil)
 

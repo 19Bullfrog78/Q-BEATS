@@ -15,11 +15,14 @@ final class CatalogTestFolder {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("qbeats_catalog_\(UUID().uuidString)", isDirectory: true)
         data = root.appendingPathComponent("data", isDirectory: true)
-        try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+        let folder = data
+        try CatalogTiming.shared.step("prova-cartella") {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
     }
 
     func remove() {
-        try? FileManager.default.removeItem(at: root)
+        CatalogTiming.shared.step("prova-pulizia") { try? FileManager.default.removeItem(at: root) }
     }
 
     func url(_ file: CatalogFile) -> URL {
@@ -27,11 +30,11 @@ final class CatalogTestFolder {
     }
 
     func write(_ file: CatalogFile, _ bytes: Data) throws {
-        try bytes.write(to: url(file))
+        try CatalogTiming.shared.step("prova-scrive") { try bytes.write(to: url(file)) }
     }
 
     func bytes(_ file: CatalogFile) -> Data? {
-        try? Data(contentsOf: url(file))
+        CatalogTiming.shared.step("prova-legge") { try? Data(contentsOf: url(file)) }
     }
 
     /// I nomi nella cartella dei dati, in ordine.
@@ -263,7 +266,7 @@ final class CatalogTestDisk: @unchecked Sendable {
             throw NSError(domain: "QBeatsTests.list", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "elenco fallito a comando"])
         }
-        return try CatalogDiskIO.live.listDirectory(directory)
+        return try CatalogTiming.list(directory)
     }
 
     private func read(_ file: URL) -> CatalogFileReadResult {
@@ -276,7 +279,7 @@ final class CatalogTestDisk: @unchecked Sendable {
         }
         defer { locked { _activeReads -= 1 } }
         if fails { return .readFailed("lettura fallita a comando") }
-        let result = CatalogDiskIO.coordinatedRead(file)
+        let result = CatalogTiming.read(file)
         let gate: CatalogTestGate? = locked {
             let gate = _readGate
             _readGate = nil
@@ -298,9 +301,9 @@ final class CatalogTestDisk: @unchecked Sendable {
             return gate
         }
         gate?.blockHere()
-        let result = CatalogDiskIO.coordinatedWrite(data, to: destination,
-                                                    removeTemporaryIfDestinationGone: removeTemporaryIfDestinationGone,
-                                                    replace: replace)
+        let result = CatalogTiming.write(data, to: destination,
+                                         removeTemporaryIfDestinationGone: removeTemporaryIfDestinationGone,
+                                         replace: replace)
         locked {
             sequence += 1
             _writes.append(CatalogTestWrite(file: destination.lastPathComponent, data: data,
@@ -341,11 +344,14 @@ final class CatalogTestBox<T> {
 extension XCTestCase {
     /// Il negozio di prova: la classe di Models con la memoria, il registro e la fila di prova.
     @MainActor
-    func makeCatalogPersistence(folder: URL, io: CatalogDiskIO = .live, memory: CatalogTestMemory,
+    func makeCatalogPersistence(folder: URL, io: CatalogDiskIO = CatalogTiming.live, memory: CatalogTestMemory,
                                 alerts: CatalogAlertQueue? = nil, log: CatalogTestLog? = nil,
                                 providerCalls: CatalogTestCounter? = nil) -> CatalogPersistence {
-        CatalogPersistence(
+        CatalogTiming.shared.startHeartbeat()
+        CatalogTiming.shared.request()
+        return CatalogPersistence(
             folderProvider: {
+                CatalogTiming.shared.offMainBegins("cartella")
                 providerCalls?.increment()
                 return folder
             },
@@ -372,7 +378,10 @@ extension XCTestCase {
             box.value = await task.value
             done.fulfill()
         }
+        let wall = CatalogTiming.now()
         await fulfillment(of: [done], timeout: timeout)
+        CatalogTiming.shared.answer()
+        CatalogTiming.shared.add("attesa(\(what))", wall: CatalogTiming.now() - wall, cpu: 0)
         return box.value
     }
 
@@ -382,6 +391,7 @@ extension XCTestCase {
     @discardableResult
     func catalogTimed<T: Sendable>(_ what: String, _ fallback: T, timeout: TimeInterval = 60,
                                    _ body: @escaping @MainActor () async -> T) async -> T {
+        CatalogTiming.shared.request()
         let task = Task { @MainActor in await body() }
         return await catalogValue(of: task, what, timeout: timeout) ?? fallback
     }
