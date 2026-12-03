@@ -36,6 +36,8 @@ struct DebugView: View {
     @State private var activeModal: ActiveModal? = nil
     @State private var showImporter = false
     @State private var backupError: String? = nil
+    /// A448 (par. 2.8): l'errore e' un rifiuto dell'export: la riga di CD col divieto, senza il «Export fallito» davanti.
+    @State private var backupRefused = false
     // --- A443 SEGUITO-1 — lo strumento di prova dei file del catalogo (Models/CatalogTestBench.swift) ---
     // nil finche' il caricamento non e' finito: lo stato dice «caricamento non finito» e ogni tasto e' spento.
     @State private var benchSnapshot: CatalogTestBenchSnapshot? = nil
@@ -68,10 +70,15 @@ struct DebugView: View {
 
     private func doDebugExport() {
         backupError = nil
-        Task {
+        backupRefused = false
+        Task { @MainActor in
             do {
                 // A443 (28/11/2026, par. 2.7) — prima di leggere canzoni e scalette aspetta il caricamento.
-                await QBeatsStore.shared.waitUntilLoaded()
+                // A448 (03/12/2026, par. 2.3): e chiede il permesso, sul filo principale: coi dati di prova in memoria non
+                // legge niente (se fra la lettura e l'export si tornasse ai dati veri, partirebbe un backup di prova).
+                if let refusal = CatalogAccessError.exportRefusal(await QBeatsStore.shared.exportPermission()) {
+                    throw refusal
+                }
                 // settings: nil = backup del SOLO catalogo per il round-trip
                 // (niente sovrascrittura delle impostazioni al re-import).
                 let songs = QBeatsStore.shared.songs
@@ -89,7 +96,9 @@ struct DebugView: View {
                 }
             } catch {
                 await MainActor.run {
-                    backupError = "Export fallito: \(error.localizedDescription)"
+                    backupRefused = error is CatalogAccessError
+                    backupError = backupRefused ? error.localizedDescription
+                                                : "Export fallito: \(error.localizedDescription)"
                     os_log("[DebugView] Export error: %{public}@", log: .default, type: .error, error.localizedDescription)
                 }
             }
@@ -179,6 +188,7 @@ struct DebugView: View {
 
     private func handleImporterResult(_ result: Result<URL, Error>) {
         backupError = nil
+        backupRefused = false
         switch result {
         case .success(let url):
             Task {
@@ -248,7 +258,11 @@ struct DebugView: View {
                     .tint(.indigo)
 
                     if let err = backupError {
-                        Text(err).foregroundColor(.red).font(.caption)
+                        if backupRefused {
+                            CatalogRefusalRow(text: err)
+                        } else {
+                            Text(err).foregroundColor(.red).font(.caption)
+                        }
                     }
                     Text("Export → foglio di condivisione → \"Salva su File\". Poi Import → scegli il .qbeats da File.")
                         .font(.caption2).foregroundColor(.secondary)
@@ -1405,7 +1419,7 @@ struct DebugToolbarModifier: ViewModifier {
                     }
                 }
             }
-            .sheet(isPresented: $showDebug) { DebugView() }
+            .sheet(isPresented: $showDebug) { DebugView().testDataStrip(on: .appSheet) }   // A448: la striscia
     }
 }
 

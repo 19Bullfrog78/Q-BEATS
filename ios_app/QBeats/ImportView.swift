@@ -13,6 +13,8 @@ struct ImportView: View {
     @State private var isImporting = false
     @State private var importResult: ImportResult? = nil
     @State private var importError: String? = nil
+    /// A448 (par. 2.8): l'errore e' un rifiuto del negozio (I1, I3, 4.2): la riga porta il divieto a sinistra.
+    @State private var importErrorIsRefusal = false
     /// A443 (28/11/2026, par. 2.7) — dopo I1 «Import» resta spento: la cartella dell'archivio e' gia' tolta; il foglio
     /// si chiude con «Cancel» e l'import si rifa' riaprendo il file.
     @State private var importRefused = false
@@ -106,7 +108,11 @@ struct ImportView: View {
 
                     if let err = importError {
                         SwiftUI.Section {
-                            Text(err).foregroundColor(.red).font(.caption)
+                            if importErrorIsRefusal {
+                                CatalogRefusalRow(text: err)
+                            } else {
+                                Text(err).foregroundColor(.red).font(.caption)
+                            }
                         }
                     }
                 }
@@ -131,6 +137,7 @@ struct ImportView: View {
                 }
             }
         }
+        .testDataStrip(on: .appSheet)   // A448: la striscia dei dati di prova, da qualunque parte si apra il foglio
         // A443 (par. 2.7) — mentre l'import gira il foglio non si chiude trascinandolo in giu' («a user can dismiss a
         // sheet by dragging it down», iOS 15.0 e dopo,
         // https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled(_:)), cosi' il risultato
@@ -183,11 +190,16 @@ struct ImportView: View {
                         .padding(.leading, 34)
                     }
                 }
-                // A443 (par. 2.7) — I2: l'import e' entrato ma il salvataggio sul dispositivo e' fallito. Un Text
-                // arancione come la riga dei duplicati, senza icona.
+                // A443 (par. 2.7) — I2: l'import e' entrato ma il salvataggio sul dispositivo e' fallito.
+                // A448 (CD006 _3, I2): da arancione di sistema ad ambra, col triangolo a sinistra.
                 if result.notSavedToDevice {
-                    Text(CatalogText.importNotSaved)
-                        .foregroundColor(.orange)
+                    Label {
+                        Text(CatalogText.importNotSaved)
+                            .foregroundColor(QStageTheme.amber)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundColor(QStageTheme.amber)
+                    }
                 }
                 if result.settingsImported {
                     Label("Settings imported", systemImage: "gearshape.fill")
@@ -242,6 +254,7 @@ struct ImportView: View {
     private func doImport() {
         isImporting = true
         importError = nil
+        importErrorIsRefusal = false
         Task {
             do {
                 let result = try await QBeatsBackupManager.importSelected(
@@ -259,6 +272,7 @@ struct ImportView: View {
                 importError = error.localizedDescription
                 if let accessError = error as? CatalogAccessError, accessError.isImportRefusal {
                     importRefused = true
+                    importErrorIsRefusal = true
                 }
                 os_log("[ImportView] Import error: %{public}@", log: .default, type: .error,
                        error.localizedDescription)

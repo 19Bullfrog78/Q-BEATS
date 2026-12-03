@@ -81,6 +81,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(audioEngine: audioEngine)
+                .testDataStrip(on: .appSheet)   // A448
         }
         // A405 — il binding non scrive nel `@Published` del motore: su iOS 27 SwiftUI scrive la chiusura mentre
         // aggiorna la vista. Lettura e scrittura in `AudioEngine` (`isDNDReminderPresented`, `setDNDReminderPresented`).
