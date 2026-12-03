@@ -5,46 +5,92 @@ import Combine
 // La scelta dell'avviso dalla risposta, la fila e la condizione di quando mostrarla stanno qui, per il banco; il
 // presentatore e' solo SwiftUI (UI/AppRootView.swift). La fila e' un oggetto a parte dal negozio: la radice
 // osserva solo lei, e non si ridisegna a ogni cambio del catalogo.
+// A448 (Fase 1, mandato 3, 03/12/2026): la fila e le sue regole restano. Cambiano i testi (CD006 _3, firmati), la forma
+// (la scheda di Q-BEATS, Models/AlertCard.swift) e c'e' l'avviso 4.2, dei dati di prova.
 
 // MARK: - I testi
 
-// TESTO PROVVISORIO — da CD. Deciso dal referee (A443, mandato par. 2.8) perche' la cura non puo' aspettare un giro
-// di CD; li sostituira' CD. Inglese come il resto dell'app. Tutti i testi del catalogo stanno qui.
+// A448 (03/12/2026): i testi di CD006 _3, §3, firmati da Mauro il 29/11 (D6), al posto di quelli provvisori di A443.
+// Inglese come il resto dell'app. Tutti i testi del catalogo stanno qui. Un solo testo e' ancora provvisorio, quello
+// dell'export con i dati di prova, col suo cartello.
 enum CatalogText {
     static let okButton = "OK"
+    static let backToMyData = "Back to my data"
 
     // L1 — caricamento, scrittura niente
     static let libraryNotLoadedTitle = "Library not loaded"
-    static let libraryNotLoadedMessage = "Your songs and shows couldn't be read. Q-BEATS won't save over them: saving is off until they can be read. Q-BEATS tries again each time you come back to the app."
+    static let libraryNotLoadedMessage = "Your songs and shows can't be read. Q-BEATS won't change them."
     // L2 — caricamento, scrittura senza-basi
     static let backtracksNotLoadedTitle = "Backing track data not loaded"
-    static let backtracksNotLoadedMessage = "The backing track analysis couldn't be read, and Q-BEATS won't save over it. Songs and shows are saved as usual. Import is off while it can't be read, and a backup made now leaves out the backing track analysis. Q-BEATS reads it again the next time it starts."
+    static let backtracksNotLoadedMessage = "Songs and shows are saved as usual. Import is off until it loads."
     // R1 — rifiutato, libreria-non-caricata
     static let notSavedTitle = "Not saved"
-    static let libraryRejectedMessage = "Your library couldn't be read, so this change wasn't made."
+    static let libraryRejectedMessage = "Library not loaded."
     // R2 — rifiutato, canzone-assente (titolo: notSavedTitle)
-    static let songMissingMessage = "This song is no longer in your library, so your changes weren't saved."
+    static let songMissingMessage = "This song is no longer in your library."
     // S1 — non-salvato
-    static let changesNotSavedTitle = "Changes not saved"
-    static let changesNotSavedMessage = "Q-BEATS couldn't save to this device. Your changes stay while Q-BEATS is open, and Q-BEATS tries again at your next change."
-    // I1 — import rifiutato
-    static let importRefused = "Nothing was imported: Q-BEATS couldn't read the data already on this device. Your backup file wasn't changed."
+    static let changesNotSavedTitle = "Not saved yet"
+    static let changesNotSavedMessage = "Saved with your next change. Lost if Q-BEATS closes first."
+    // 4.2 — rifiutato, dati-di-prova (titolo: notSavedTitle)
+    static let testDataMessage = "Test data is loaded."
+    // I1 — import rifiutato, libreria-non-caricata
+    static let importRefused = "Nothing imported: library not loaded. Your backup is unchanged."
+    // I3 — import rifiutato, basi-non-caricate
+    static let importRefusedBacktracks = "Nothing imported: backing track data not loaded. Your backup is unchanged."
+    // 4.2 nel foglio dell'import — import rifiutato, dati-di-prova
+    static let importRefusedTestData = "Nothing imported: test data is loaded."
     // I2 — import non-salvato
-    static let importNotSaved = "Imported, but not saved to this device yet. Q-BEATS tries again at your next change."
-    // E1 — export rifiutato
-    static let exportRefused = "Backup not made: Q-BEATS couldn't read the data on this device."
+    static let importNotSaved = "Not saved yet. Saved with your next change. Lost if Q-BEATS closes first."
+    // E1 — export rifiutato, libreria-non-caricata
+    static let exportRefused = "Backup not made: library not loaded."
+    // TESTO PROVVISORIO — da confermare da CD. L'export rifiutato con i dati di prova: CD006 non ha questo testo, lo ha
+    // composto il referee con le regole di CD006 §2 (mandato A448, par. 2.8).
+    static let exportRefusedTestData = "Backup not made: test data is loaded."
 }
 
-/// L'errore dell'import (I1) e dell'export (E1): il testo e' errorDescription, che le due schermate mostrano gia'
-/// nei loro testi d'errore.
+/// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate
+/// mostrano nelle loro righe d'errore. A448: il motivo del rifiuto sta dentro l'errore, uno per caso.
 enum CatalogAccessError: LocalizedError, Equatable {
-    case importRefused
-    case exportRefused
+    case importRefused             // I1
+    case importRefusedBacktracks   // I3
+    case importRefusedTestData     // 4.2, la riga
+    case exportRefused             // E1
+    case exportRefusedTestData     // la riga provvisoria
+
+    /// L'errore dell'import dal motivo del rifiuto. canzone-assente e scaletta-assente non arrivano dal passo
+    /// dell'import, che non cerca niente: se arrivassero, I1.
+    static func importRefusal(_ reason: CatalogRejection) -> CatalogAccessError {
+        switch reason {
+        case .datiDiProva: return .importRefusedTestData
+        case .basiNonCaricate: return .importRefusedBacktracks
+        case .libreriaNonCaricata, .canzoneAssente, .scalettaAssente: return .importRefused
+        }
+    }
+
+    /// L'errore dell'export dal permesso; nil se l'export si puo' fare.
+    static func exportRefusal(_ permission: CatalogExportPermission) -> CatalogAccessError? {
+        switch permission {
+        case .full, .withoutBacktrackAnalysis: return nil
+        case .refused: return .exportRefused
+        case .refusedTestData: return .exportRefusedTestData
+        }
+    }
+
+    /// Un rifiuto dell'import: il foglio tiene «Import» spento.
+    var isImportRefusal: Bool {
+        switch self {
+        case .importRefused, .importRefusedBacktracks, .importRefusedTestData: return true
+        case .exportRefused, .exportRefusedTestData: return false
+        }
+    }
 
     var errorDescription: String? {
         switch self {
         case .importRefused: return CatalogText.importRefused
+        case .importRefusedBacktracks: return CatalogText.importRefusedBacktracks
+        case .importRefusedTestData: return CatalogText.importRefusedTestData
         case .exportRefused: return CatalogText.exportRefused
+        case .exportRefusedTestData: return CatalogText.exportRefusedTestData
         }
     }
 }
@@ -57,12 +103,13 @@ enum CatalogAlertKind: String, Sendable {
     case r1 = "R1"
     case r2 = "R2"
     case s1 = "S1"
+    case testData = "4.2"   // A448: una modifica coi dati di prova in memoria
 
     var title: String {
         switch self {
         case .l1: return CatalogText.libraryNotLoadedTitle
         case .l2: return CatalogText.backtracksNotLoadedTitle
-        case .r1, .r2: return CatalogText.notSavedTitle
+        case .r1, .r2, .testData: return CatalogText.notSavedTitle
         case .s1: return CatalogText.changesNotSavedTitle
         }
     }
@@ -74,6 +121,42 @@ enum CatalogAlertKind: String, Sendable {
         case .r1: return CatalogText.libraryRejectedMessage
         case .r2: return CatalogText.songMissingMessage
         case .s1: return CatalogText.changesNotSavedMessage
+        case .testData: return CatalogText.testDataMessage
+        }
+    }
+
+    /// CD006 _3, §2, «Le icone»: triangolo ambra per l'attenzione, divieto rosso per quello che non e' stato fatto.
+    var icon: AlertCardIcon {
+        switch self {
+        case .l1, .l2, .s1: return .attention
+        case .r1, .r2, .testData: return .refused
+        }
+    }
+
+    /// I tasti, nell'ordine in cui si vedono: «OK» sempre in fondo. L1 porta solo «OK» fino al mandato 6, che costruisce
+    /// le sue due strade (mandato A448, par. 2.7).
+    var actions: [CatalogAlertAction] {
+        switch self {
+        case .l1, .l2, .r1, .r2, .s1: return [.ok]
+        case .testData: return [.backToMyData, .ok]
+        }
+    }
+
+    /// La scheda di questo avviso; i tasti sono nell'ordine di `actions`.
+    var card: AlertCardContent {
+        AlertCardContent(icon: icon, title: title, message: message, buttons: actions.map(\.button))
+    }
+}
+
+/// Che cosa fa un tasto di un avviso del catalogo. Tutti chiudono l'avviso; «Back to my data» prima rimette i dati veri.
+enum CatalogAlertAction: Equatable, Sendable {
+    case ok
+    case backToMyData
+
+    var button: AlertCardButton {
+        switch self {
+        case .ok: return AlertCardButton(title: CatalogText.okButton, role: .safe)
+        case .backToMyData: return AlertCardButton(title: CatalogText.backToMyData, role: .normal)
         }
     }
 }
@@ -85,6 +168,8 @@ struct CatalogAlertItem: Identifiable, Equatable {
 
     var title: String { kind.title }
     var message: String { kind.message }
+    var card: AlertCardContent { kind.card }
+    var actions: [CatalogAlertAction] { kind.actions }
 }
 
 enum CatalogAlertChoice {
@@ -97,13 +182,14 @@ enum CatalogAlertChoice {
         }
     }
 
-    /// R1, R2 e S1 solo per i metodi del cancello chiamati dalle schermate: l'import e l'export lo dicono nel loro
+    /// R1, R2, S1 e 4.2 solo per i metodi del cancello chiamati dalle schermate: l'import e l'export lo dicono nel loro
     /// foglio. Rifiutato con basi-non-caricate o scaletta-assente: nessun avviso, solo il registro.
     static func forGate(_ response: CatalogGateResponse, origin: CatalogChangeOrigin) -> CatalogAlertKind? {
         guard origin == .screen else { return nil }
         switch response {
         case .salvato: return nil
         case .nonSalvato: return .s1
+        case .rifiutato(.datiDiProva): return .testData
         case .rifiutato(.libreriaNonCaricata): return .r1
         case .rifiutato(.canzoneAssente): return .r2
         case .rifiutato(.basiNonCaricate), .rifiutato(.scalettaAssente): return nil
@@ -119,6 +205,7 @@ enum CatalogAlertChoice {
 /// non e' a schermo, che esce se un salvataggio dopo riesce. Il foglio dell'import aperto e Q-Live tolgono dallo
 /// schermo anche l'avviso gia' a schermo. A443 seguito-2 (2.2): un tentativo in corso, o in arrivo per un .active
 /// ricordato, impedisce solo di mettere a schermo un avviso nuovo; quello gia' a schermo resta.
+/// A448: al ritorno ai dati veri escono dalla fila anche i 4.2 che non sono a schermo.
 @MainActor
 final class CatalogAlertQueue: ObservableObject {
     @Published private(set) var items: [CatalogAlertItem] = []
@@ -196,6 +283,17 @@ final class CatalogAlertQueue: ObservableObject {
         case .senzaBasi:
             items.removeAll { $0.kind == .l1 }
             enqueue(.l2)
+        }
+    }
+
+    /// A448 (par. 2.4) — il ritorno ai dati veri: i 4.2 che non sono a schermo escono dalla fila; con la scrittura
+    /// niente L1 va in fila, salvo uno gia' in fila. Con senza-basi niente di nuovo (L2 nasce solo all'avvio).
+    func receiveReturnToRealData(mode: CatalogWriteMode) {
+        defer { refresh() }
+        let shownID = visible?.id
+        items.removeAll { $0.kind == .testData && $0.id != shownID }
+        if mode == .niente && !items.contains(where: { $0.kind == .l1 }) {
+            items.append(CatalogAlertItem(id: UUID(), kind: .l1))
         }
     }
 

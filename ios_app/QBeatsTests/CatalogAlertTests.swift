@@ -288,7 +288,7 @@ final class CatalogAlertTests: XCTestCase {
     func testO9_TestiProvvisori() {
         XCTAssertEqual(CatalogAlertKind.l1.title, "Library not loaded")
         XCTAssertEqual(CatalogAlertKind.r2.message,
-                       "This song is no longer in your library, so your changes weren't saved.")
+                       "This song is no longer in your library.")
         XCTAssertEqual(CatalogAccessError.importRefused.errorDescription, CatalogText.importRefused)
         XCTAssertEqual(CatalogAccessError.exportRefused.localizedDescription, CatalogText.exportRefused)
     }

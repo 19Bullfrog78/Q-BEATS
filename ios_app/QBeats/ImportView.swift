@@ -257,7 +257,7 @@ struct ImportView: View {
                        log: .default, type: .default, result.songsImported, result.setlistsImported)
             } catch {
                 importError = error.localizedDescription
-                if let accessError = error as? CatalogAccessError, accessError == .importRefused {
+                if let accessError = error as? CatalogAccessError, accessError.isImportRefusal {
                     importRefused = true
                 }
                 os_log("[ImportView] Import error: %{public}@", log: .default, type: .error,

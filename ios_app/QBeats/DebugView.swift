@@ -796,7 +796,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist L1.b",
                               date: Date(), songIDs: [songA.id, songB.id])
 
-        QBeatsStore.shared.injectTestData(songs: [songA, songB], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [songA, songB], setlists: [setlist]) }
     }
 
     /// Popola QBeatsStore.shared con 1 canzone × 4 sezioni in 4/4 puro per
@@ -824,7 +824,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist L2.b",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico 110 Mono — 1 sezione 110 BPM 4/4 × 45 misure (~98s).
@@ -845,7 +845,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist 110 Mono",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico 110 Quad — 4 sezioni 110 BPM 4/4 × 7 misure ciascuna.
@@ -874,7 +874,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist 110 Quad",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico BPM Quad — Strada A validazione T-BPM.
@@ -909,7 +909,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist BPM Quad",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico BPB Mixed — Strada A validazione T-BPB.
@@ -951,7 +951,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist BPB Mixed",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico 3/4 Long — Prerequisito Item 5 TD #39 quantum mismatch 3/4.
@@ -980,7 +980,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist 3/4 Long",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// Test diagnostico TD#17 Long — sessione lunga per riprodurre la perdita
@@ -1022,7 +1022,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "Test Setlist TD#17 Long",
                               date: Date(), songIDs: [song.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song], setlists: [setlist]) }
     }
 
     /// A386 · B2b (30/09/2026) — LA SCALETTA DEL COLLAUDO DEL 2D: «COLLAUDO 2D», cinque canzoni
@@ -1078,7 +1078,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "COLLAUDO 2D",
                               date: Date(), songIDs: [song1.id, song2.id, song3.id, song4.id, song5.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song1, song2, song3, song4, song5], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song1, song2, song3, song4, song5], setlists: [setlist]) }
     }
 
     /// A397 · SOLO-G1-PEZZO-1-M2 (06/10/2026) — LA SCALETTA DEL COLLAUDO DEL PLAYER DEL SOLO, GIRO 1: «COLLAUDO SOLO
@@ -1147,7 +1147,7 @@ struct DebugView: View {
         let setlist = Setlist(id: UUID(), name: "COLLAUDO SOLO G1",
                               date: Date(), songIDs: [song1.id, song2.id, song3.id, song4.id, song5.id])
 
-        QBeatsStore.shared.injectTestData(songs: [song1, song2, song3, song4, song5], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song1, song2, song3, song4, song5], setlists: [setlist]) }
     }
 
     /// === A435 (16/11/2026) — LA SCALETTA DI PROVA DEL COLLAUDO DI 3C-2 (mandato A435, par. 4 h) ===
@@ -1214,7 +1214,7 @@ struct DebugView: View {
             song("7 Long run", [section("Run", 180.5, 4, 4, 400, four)]),
         ]
         let setlist = Setlist(id: UUID(), name: setlistName, date: Date(), songIDs: songs.map { $0.id })
-        QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist]) }
     }
 
     /// === A437 (18/11/2026) — LA SCALETTA DI PROVA DEL COLLAUDO DI 3B (mandato A437, par. 4 f) ===
@@ -1256,7 +1256,7 @@ struct DebugView: View {
                                  section("Main", 121.5, 4, 4, 8, four)]),
         ]
         let setlist = Setlist(id: UUID(), name: "COLLAUDO 3B", date: Date(), songIDs: songs.map { $0.id })
-        QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist]) }
     }
 
     /// A398 · SOLO-G1-PEZZO-1-M3 (07/10/2026) — «COLLAUDO SOLO G1 VELI» (decisione del referee, mandato M3 §3.11):
@@ -1283,7 +1283,7 @@ struct DebugView: View {
         ]
         let setlist = Setlist(id: UUID(), name: "COLLAUDO SOLO G1 VELI",
                               date: Date(), songIDs: songs.map { $0.id })
-        QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: songs, setlists: [setlist]) }
     }
 
     /// A401 (10/10/2026) — «COLLAUDO SOLO REV20» (mandato A401 §6): due canzoni, conto 0, nessuna base, accento sul
@@ -1320,7 +1320,7 @@ struct DebugView: View {
                          countIn: 0, backtrackFilename: nil)
         let setlist = Setlist(id: UUID(), name: "COLLAUDO SOLO REV20",
                               date: Date(), songIDs: [song1.id, song2.id])
-        QBeatsStore.shared.injectTestData(songs: [song1, song2], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song1, song2], setlists: [setlist]) }
     }
 
     /// A403 (11/10/2026) — «COLLAUDO SOLO REV22» (mandato A403 §5): due canzoni, conto 0, nessuna base, accento sul
@@ -1362,7 +1362,7 @@ struct DebugView: View {
                          countIn: 0, backtrackFilename: nil)
         let setlist = Setlist(id: UUID(), name: "COLLAUDO SOLO REV22",
                               date: Date(), songIDs: [song1.id, song2.id, song3.id])
-        QBeatsStore.shared.injectTestData(songs: [song1, song2, song3], setlists: [setlist])
+        Task { await QBeatsStore.shared.injectTestData(songs: [song1, song2, song3], setlists: [setlist]) }
     }
     #endif
 }
