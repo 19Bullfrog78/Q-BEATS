@@ -7,15 +7,10 @@ import XCTest
 
 final class CatalogPersistenceTests: XCTestCase {
 
-    // A448, commit 0: la misura dei tempi (CatalogTiming).
-    override func setUp() {
+    // A448 (par. 2.11): la preparazione unica, fuori dal tempo delle prove.
+    override class func setUp() {
         super.setUp()
-        CatalogTiming.shared.begin(name)
-    }
-
-    override func tearDown() {
-        CatalogTiming.shared.end()
-        super.tearDown()
+        CatalogTestPreparation.run()
     }
 
     private typealias D = CatalogTestData

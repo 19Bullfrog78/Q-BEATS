@@ -516,6 +516,11 @@ final class CatalogPersistence {
     private let memory: CatalogMemoryAccess
     private let alerts: CatalogAlertQueue?
     private let log: @MainActor (CatalogLogEvent) -> Void
+    /// A448 (03/12/2026, par. 2.11): la priorita' della lettura e della scrittura fuori dal filo principale. L'app non la
+    /// passa: resta .utility, come prima di A443. Il banco passa .userInitiated: sul runner sovraccarico della CI un file
+    /// piccolo a priorita' utility ha preso fino a 22,6 s, nella stessa run a priorita' utente al massimo 0,13 s (run
+    /// 917, commit 3f5205e0).
+    private let diskPriority: TaskPriority
 
     /// La cartella dei dati: scelta una volta sola, nel primo caricamento (il fornitore non si richiama).
     private(set) var baseURL: URL?
@@ -541,11 +546,13 @@ final class CatalogPersistence {
          io: CatalogDiskIO,
          memory: CatalogMemoryAccess,
          alerts: CatalogAlertQueue?,
+         diskPriority: TaskPriority = .utility,
          log: @escaping @MainActor (CatalogLogEvent) -> Void) {
         self.folderProvider = folderProvider
         self.io = io
         self.memory = memory
         self.alerts = alerts
+        self.diskPriority = diskPriority
         self.log = log
     }
 
@@ -610,8 +617,9 @@ final class CatalogPersistence {
         let io = self.io
         let base = self.baseURL
         let provider = self.folderProvider
+        let priority = self.diskPriority
         Task { @MainActor in
-            let snapshot = await Task.detached(priority: .utility) { () -> CatalogDiskSnapshot in
+            let snapshot = await Task.detached(priority: priority) { () -> CatalogDiskSnapshot in
                 CatalogDiskIO.readCycle(base: base ?? provider(), io: io)
             }.value
             self.finishCycle(snapshot)
@@ -801,7 +809,7 @@ final class CatalogPersistence {
         let mode = writeMode
         let removable = absentAtLoad.subtracting(writtenThisProcess)
         let io = self.io
-        let outcome = await Task.detached(priority: .utility) { () -> CatalogWriteOutcome in
+        let outcome = await Task.detached(priority: diskPriority) { () -> CatalogWriteOutcome in
             CatalogDiskIO.writeAll(contents, mode: mode, base: base, removableIfGone: removable, io: io)
         }.value
         writtenThisProcess.formUnion(outcome.written)
