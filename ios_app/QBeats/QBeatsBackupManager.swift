@@ -53,9 +53,11 @@ enum QBeatsBackupManager {
         // A443 (28/11/2026, par. 2.7) — prima di tutto aspetta il caricamento; con la scrittura niente l'export si
         // rifiuta (E1). Con senza-basi si fa (decisione di Mauro del 28/11): le basi in memoria sono [], quindi
         // l'archivio non ha le analisi, e il registro lo dice.
+        // A448 (03/12/2026, par. 2.3): con i dati di prova in memoria si rifiuta, col suo motivo. Chi chiama lo chiede gia'
+        // prima di leggere canzoni e show; qui resta, dove si legge quello che si scrive nel backup.
         let permission = await store.exportPermission()
-        if permission == .refused {
-            throw CatalogAccessError.exportRefused
+        if let refusal = CatalogAccessError.exportRefusal(permission) {
+            throw refusal
         }
         // A5c-1 — snapshot dei metadati mappa sul MainActor PRIMA del task
         // staccato (lo store è @MainActor: toccarlo dentro Task.detached
@@ -222,8 +224,9 @@ enum QBeatsBackupManager {
 
         // A443 (par. 2.7) — prima di tutto aspetta il caricamento; se la scrittura non e' tutto, I1, prima di toccare
         // qualunque cosa (le impostazioni comprese, nessun audio copiato).
-        if await store.importRefusal() != nil {
-            throw CatalogAccessError.importRefused
+        // A448 (par. 2.3 e 2.8): il motivo del rifiuto va dentro l'errore: I1, I3 o 4.2.
+        if let reason = await store.importRefusal() {
+            throw CatalogAccessError.importRefusal(reason)
         }
 
         // Settings
@@ -286,9 +289,10 @@ enum QBeatsBackupManager {
         let outcome = await store.importCatalog(songs: songsToAdd,
                                                 setlists: selectedSetlists,
                                                 incomingBacktracks: incomingBacktracks)
-        if outcome.response.isRejected {
-            // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo).
-            throw CatalogAccessError.importRefused
+        if case .rifiutato(let reason) = outcome.response {
+            // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo), salvo i dati di
+            // prova caricati in mezzo (A448).
+            throw CatalogAccessError.importRefusal(reason)
         }
         let notSavedToDevice: Bool
         if case .nonSalvato = outcome.response {

@@ -6,6 +6,12 @@ import XCTest
 
 final class CatalogAlertTests: XCTestCase {
 
+    // A448 (par. 2.11): la preparazione unica, fuori dal tempo delle prove.
+    override class func setUp() {
+        super.setUp()
+        CatalogTestPreparation.run()
+    }
+
     private let failure = CatalogSaveFailure(file: "songs.json", error: "prova", temporaryLeft: nil,
                                              originalLocation: nil)
 
@@ -282,7 +288,7 @@ final class CatalogAlertTests: XCTestCase {
     func testO9_TestiProvvisori() {
         XCTAssertEqual(CatalogAlertKind.l1.title, "Library not loaded")
         XCTAssertEqual(CatalogAlertKind.r2.message,
-                       "This song is no longer in your library, so your changes weren't saved.")
+                       "This song is no longer in your library.")
         XCTAssertEqual(CatalogAccessError.importRefused.errorDescription, CatalogText.importRefused)
         XCTAssertEqual(CatalogAccessError.exportRefused.localizedDescription, CatalogText.exportRefused)
     }

@@ -10,6 +10,8 @@ import Foundation
 // senza una copia sua. Le righe di registro le scrive il negozio, dagli eventi `CatalogLogEvent`.
 // Il formato dei file non cambia: stessi nomi, stessa cartella, JSONDecoder/JSONEncoder con le date ISO 8601,
 // prettyPrinted e sortedKeys, come prima di A443.
+// A448 (Fase 1, mandato 3, 03/12/2026): finche' in memoria ci sono i dati di prova il negozio non accetta modifiche,
+// import ed export e non scrive nessun file; lo stato sta in Models/CatalogTestDataState.swift.
 
 // MARK: - I tre file e gli esiti della lettura
 
@@ -133,16 +135,18 @@ struct CatalogMemoryAccess {
     }
 }
 
-/// Il motivo di un rifiuto. Se valgono piu' motivi vince il primo di quest'ordine: libreria-non-caricata,
-/// basi-non-caricate, canzone-assente o scaletta-assente.
+/// Il motivo di un rifiuto. Se valgono piu' motivi vince il primo di quest'ordine: dati-di-prova (A448),
+/// libreria-non-caricata, basi-non-caricate, canzone-assente o scaletta-assente.
 enum CatalogRejection: String, Sendable {
+    case datiDiProva = "dati-di-prova"
     case libreriaNonCaricata = "libreria-non-caricata"
     case basiNonCaricate = "basi-non-caricate"
     case canzoneAssente = "canzone-assente"
     case scalettaAssente = "scaletta-assente"
 }
 
-/// Un salvataggio fallito: il file (songs.json, setlists.json, backtracks.json, oppure «codifica» o «cartella»),
+/// Un salvataggio fallito: il file (songs.json, setlists.json, backtracks.json, oppure «codifica», «cartella» o, da
+/// A448, «dati-di-prova»),
 /// l'errore, il percorso del file temporaneo lasciato (il segno «temporaneo lasciato»; nil se tolto o mai nato) e
 /// il percorso del valore della chiave "NSFileOriginalItemLocationKey" dell'errore, se c'e'.
 struct CatalogSaveFailure: Equatable, Sendable {
@@ -226,12 +230,15 @@ enum CatalogLogEvent: Sendable {
     case rejected(gesture: String, reason: CatalogRejection)
     case saveFailed(CatalogSaveFailure)
     case saved(files: Int, songs: Int, setlists: Int, backtracks: Int)
+    case testDataLoaded(songs: Int, setlists: Int)                  // A448: i dati di prova in memoria
+    case realDataBack(songs: Int, setlists: Int, backtracks: Int)   // A448: il ritorno ai dati veri
 }
 
 enum CatalogExportPermission: Sendable {
     case full                       // scrittura tutto
     case withoutBacktrackAnalysis   // scrittura senza-basi: le basi in memoria sono []
     case refused                    // scrittura niente
+    case refusedTestData            // A448: in memoria ci sono i dati di prova
 }
 
 struct CatalogImportOutcome: Sendable {
@@ -516,6 +523,11 @@ final class CatalogPersistence {
     private let memory: CatalogMemoryAccess
     private let alerts: CatalogAlertQueue?
     private let log: @MainActor (CatalogLogEvent) -> Void
+    /// A448 (03/12/2026, par. 2.11): la priorita' della lettura e della scrittura fuori dal filo principale. L'app non la
+    /// passa: resta .utility, come prima di A443. Il banco passa .userInitiated: sul runner sovraccarico della CI un file
+    /// piccolo a priorita' utility ha preso fino a 22,6 s, nella stessa run a priorita' utente al massimo 0,13 s (run
+    /// 917, commit 3f5205e0).
+    private let diskPriority: TaskPriority
 
     /// La cartella dei dati: scelta una volta sola, nel primo caricamento (il fornitore non si richiama).
     private(set) var baseURL: URL?
@@ -530,6 +542,16 @@ final class CatalogPersistence {
     private(set) var completedCycles = 0
     private(set) var lastReport: CatalogLoadReport?
 
+    /// A448 — lo stato dei dati di prova: i contenuti veri messi da parte.
+    let testData = CatalogTestDataState()
+    /// A448 (par. 2.3) — un .active che conta, arrivato con la scrittura niente e i dati di prova in memoria: il nuovo
+    /// tentativo parte al ritorno ai dati veri. E' un segno suo, non `isActiveRemembered`: quello dice alla fila che un
+    /// tentativo e' in arrivo (`updateBusy`), e con lui l'avviso 4.2 non andrebbe mai a schermo.
+    private(set) var isRetryWaitingForRealData = false
+    /// A448 (par. 2.2) — le modifiche entrate in memoria il cui salvataggio non e' finito.
+    private var savesInFlight = 0
+    private var saveWaiters: [CheckedContinuation<Void, Never>] = []
+
     /// I file assenti al caricamento: «prima non c'era» lo sa il negozio, non fileExists.
     private var absentAtLoad: Set<CatalogFile> = []
     /// I file che un salvataggio di questo processo ha scritto.
@@ -541,11 +563,13 @@ final class CatalogPersistence {
          io: CatalogDiskIO,
          memory: CatalogMemoryAccess,
          alerts: CatalogAlertQueue?,
+         diskPriority: TaskPriority = .utility,
          log: @escaping @MainActor (CatalogLogEvent) -> Void) {
         self.folderProvider = folderProvider
         self.io = io
         self.memory = memory
         self.alerts = alerts
+        self.diskPriority = diskPriority
         self.log = log
     }
 
@@ -601,6 +625,11 @@ final class CatalogPersistence {
             return
         }
         guard writeMode == .niente else { return }
+        // A448 (par. 2.3): un caricamento non finisce mai sopra i dati di prova.
+        guard !testData.isLoaded else {
+            isRetryWaitingForRealData = true
+            return
+        }
         startCycle()
     }
 
@@ -610,8 +639,9 @@ final class CatalogPersistence {
         let io = self.io
         let base = self.baseURL
         let provider = self.folderProvider
+        let priority = self.diskPriority
         Task { @MainActor in
-            let snapshot = await Task.detached(priority: .utility) { () -> CatalogDiskSnapshot in
+            let snapshot = await Task.detached(priority: priority) { () -> CatalogDiskSnapshot in
                 CatalogDiskIO.readCycle(base: base ?? provider(), io: io)
             }.value
             self.finishCycle(snapshot)
@@ -678,6 +708,57 @@ final class CatalogPersistence {
         alerts?.setLoadBusy(isCycleRunning || isActiveRemembered)
     }
 
+    // MARK: I dati di prova (A448, Fase 1, mandato 3)
+
+    /// Mette in memoria canzoni e scalette di prova. Aspetta la fine del caricamento (e di un tentativo) e dei salvataggi
+    /// in fila, anche di quelli entrati mentre aspetta; poi, in un passo solo sul filo principale e senza await in mezzo,
+    /// mette da parte i contenuti veri com'erano in memoria e mette quelli di prova. Le basi in memoria restano quelle
+    /// vere; la scrittura permessa, la cartella e i file assenti al caricamento non cambiano.
+    func loadTestData(songs: [Song], setlists: [Setlist]) async {
+        while !isReady || savesInFlight > 0 {
+            await waitUntilReady()
+            await waitUntilSavesEnd()
+        }
+        var contents = memory.read()
+        testData.begin(real: contents)
+        contents.songs = songs
+        contents.setlists = setlists
+        memory.write(contents)
+        log(.testDataLoaded(songs: songs.count, setlists: setlists.count))
+    }
+
+    /// «Back to my data»: in un passo solo rimette in memoria i contenuti veri messi da parte, com'erano, senza leggere
+    /// il disco. Una modifica non ancora salvata torna com'era e si salva con la modifica dopo. Con la scrittura niente
+    /// parte prima il tentativo ricordato, poi L1 va in fila: con la fila ferma durante il tentativo L1 non compare prima
+    /// della fine, e se il tentativo torna a tutto lo toglie (`CatalogAlertQueue.receiveLoad`).
+    func returnToRealData() {
+        guard let real = testData.end() else { return }
+        memory.write(real)
+        log(.realDataBack(songs: real.songs.count, setlists: real.setlists.count, backtracks: real.backtracks.count))
+        let retry = isRetryWaitingForRealData
+        isRetryWaitingForRealData = false
+        if retry && writeMode == .niente {
+            startCycle()
+        }
+        alerts?.receiveReturnToRealData(mode: writeMode)
+    }
+
+    private func waitUntilSavesEnd() async {
+        while savesInFlight > 0 {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                saveWaiters.append(continuation)
+            }
+        }
+    }
+
+    private func saveDidEnd() {
+        savesInFlight -= 1
+        guard savesInFlight == 0 else { return }
+        let resumed = saveWaiters
+        saveWaiters = []
+        for waiter in resumed { waiter.resume() }
+    }
+
     // MARK: Il cancello
 
     /// Ogni metodo che cambia il catalogo passa da qui. A caricamento finito, e senza un tentativo in corso, la
@@ -689,7 +770,9 @@ final class CatalogPersistence {
             await waitUntilReady()
         }
         var rejection: CatalogRejection?
-        if writeMode == .niente {
+        if testData.isLoaded {
+            rejection = .datiDiProva   // A448 (par. 2.3): il primo motivo
+        } else if writeMode == .niente {
             rejection = .libreriaNonCaricata
         } else if writeMode == .senzaBasi && change.kind != .songsAndShows {
             rejection = .basiNonCaricate
@@ -704,6 +787,7 @@ final class CatalogPersistence {
             alerts?.receive(response, origin: change.origin)
             return response
         }
+        savesInFlight += 1   // A448 (par. 2.2): nello stesso passo del cambio della memoria; lo toglie la fila dei salvataggi
         memory.write(next)
         let response = await enqueueSave()
         alerts?.receive(response, origin: change.origin)
@@ -736,14 +820,19 @@ final class CatalogPersistence {
         return CatalogImportOutcome(response: response, backtracksMerged: merged.count)
     }
 
-    /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; se la scrittura non e' tutto, il rifiuto.
+    /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; con i dati di prova in memoria, o se la
+    /// scrittura non e' tutto, il rifiuto.
     func importRefusal() async -> CatalogRejection? {
         await waitUntilReady()
         let rejection: CatalogRejection?
-        switch writeMode {
-        case .tutto: rejection = nil
-        case .senzaBasi: rejection = .basiNonCaricate
-        case .niente: rejection = .libreriaNonCaricata
+        if testData.isLoaded {
+            rejection = .datiDiProva
+        } else {
+            switch writeMode {
+            case .tutto: rejection = nil
+            case .senzaBasi: rejection = .basiNonCaricate
+            case .niente: rejection = .libreriaNonCaricata
+            }
         }
         if let rejection {
             log(.rejected(gesture: "import", reason: rejection))
@@ -751,9 +840,14 @@ final class CatalogPersistence {
         return rejection
     }
 
-    /// L'export: aspetta il caricamento; con niente si rifiuta, con senza-basi si fa senza le analisi.
+    /// L'export: aspetta il caricamento; con i dati di prova o con niente si rifiuta, con senza-basi si fa senza le
+    /// analisi.
     func exportPermission() async -> CatalogExportPermission {
         await waitUntilReady()
+        if testData.isLoaded {
+            log(.rejected(gesture: "export", reason: .datiDiProva))
+            return .refusedTestData
+        }
         switch writeMode {
         case .tutto:
             return .full
@@ -781,7 +875,9 @@ final class CatalogPersistence {
         let previous = saveTail
         let job = Task { @MainActor () -> CatalogGateResponse in
             _ = await previous?.value
-            return await self.runSave()
+            let response = await self.runSave()
+            self.saveDidEnd()
+            return response
         }
         saveTail = Task { @MainActor in
             _ = await job.value
@@ -790,6 +886,16 @@ final class CatalogPersistence {
     }
 
     private func runSave() async -> CatalogGateResponse {
+        if testData.isLoaded {
+            // A448 (par. 2.3), la seconda linea: coi dati di prova in memoria non si scrive nessun file. Non succede:
+            // il caricamento dei dati di prova aspetta la fine della fila. La modifica vera che aveva chiesto il
+            // salvataggio e' gia' nei contenuti messi da parte, e si salva con la modifica dopo il ritorno.
+            let failure = CatalogSaveFailure(file: CatalogRejection.datiDiProva.rawValue,
+                                             error: "dati di prova in memoria: nessun file scritto",
+                                             temporaryLeft: nil, originalLocation: nil)
+            log(.saveFailed(failure))
+            return .nonSalvato(failure)
+        }
         guard let base = baseURL else {
             // Non succede: la cartella c'e' a caricamento finito, e il cancello aspetta il caricamento.
             let failure = CatalogSaveFailure(file: "cartella", error: "cartella dei dati non scelta",
@@ -801,7 +907,7 @@ final class CatalogPersistence {
         let mode = writeMode
         let removable = absentAtLoad.subtracting(writtenThisProcess)
         let io = self.io
-        let outcome = await Task.detached(priority: .utility) { () -> CatalogWriteOutcome in
+        let outcome = await Task.detached(priority: diskPriority) { () -> CatalogWriteOutcome in
             CatalogDiskIO.writeAll(contents, mode: mode, base: base, removableIfGone: removable, io: io)
         }.value
         writtenThisProcess.formUnion(outcome.written)

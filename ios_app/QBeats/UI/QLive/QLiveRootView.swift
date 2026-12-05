@@ -389,6 +389,7 @@ struct QLiveRootView: View {
                 selectedSetlist = show
                 navigate(to: .detail)
             })
+            .testDataStrip(on: .qLiveShows, backdrop: Color(hex: "#0e0e10"))   // A448: la striscia dei dati di prova
         case .detail:
             // ⟦S5a⟧: raggiunge QLiveShowDetailView col payload separato (:47). Ramo `else`
             // difensivo — non dovrebbe accadere (unico chiamante di navigate(.detail) è
@@ -496,6 +497,7 @@ struct QLiveRootView: View {
                     //    e il pedale (mandato A429, par. 2.2). Il cartello qui sopra vale per quella funzione.
                     onResume: { origin in resumePressed(origin: origin) }
                 )
+                .testDataStrip(on: .qLiveDetail, backdrop: Color(hex: "#0e0e10"))   // A448: la striscia dei dati di prova
             } else {
                 EmptyView()
             }

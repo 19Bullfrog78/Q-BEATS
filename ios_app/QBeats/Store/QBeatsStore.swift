@@ -63,6 +63,18 @@ final class QBeatsStore: ObservableObject {
         alerts = CatalogAlertQueue()
     }
 
+    // MARK: - I dati di prova (A448, Fase 1, mandato 3)
+
+    /// Lo stato «dati di prova»: lo leggono la striscia e le schermate.
+    var testData: CatalogTestDataState {
+        persistence.testData
+    }
+
+    /// «Back to my data», dalla striscia e dall'avviso 4.2: rimette in memoria i dati veri com'erano.
+    func returnToRealData() {
+        persistence.returnToRealData()
+    }
+
     // MARK: - Load
 
     /// Il caricamento, una volta sola per processo: una seconda chiamata aspetta il primo. Non lancia: l'esito lo
@@ -201,7 +213,8 @@ final class QBeatsStore: ObservableObject {
 
     // MARK: - Import / export (A443, par. 2.7)
 
-    /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; il rifiuto se la scrittura non e' tutto.
+    /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; il rifiuto con i dati di prova in memoria o se
+    /// la scrittura non e' tutto.
     func importRefusal() async -> CatalogRejection? {
         await persistence.importRefusal()
     }
@@ -212,7 +225,7 @@ final class QBeatsStore: ObservableObject {
         await persistence.performImport(songs: songs, setlists: setlists, incomingBacktracks: incomingBacktracks)
     }
 
-    /// L'export: aspetta il caricamento; con la scrittura niente si rifiuta.
+    /// L'export: aspetta il caricamento; con i dati di prova in memoria o con la scrittura niente si rifiuta.
     func exportPermission() async -> CatalogExportPermission {
         await persistence.exportPermission()
     }
@@ -290,10 +303,11 @@ final class QBeatsStore: ObservableObject {
     /// Usato da DebugView per popolare lo store senza dipendere da iCloud
     /// container o file su disco. Nessuna persistenza — i dati spariscono al
     /// kill dell'app. Pensato per validazione L1.b su device.
-    func injectTestData(songs: [Song], setlists: [Setlist]) {
-        self.songs = songs
-        self.setlists = setlists
-        logger.info("injectTestData — songs: \(self.songs.count), setlists: \(self.setlists.count)")
+    /// A448 (03/12/2026, par. 2.2): passa dal negozio. Aspetta il caricamento e i salvataggi in fila, mette da parte i
+    /// dati veri e mette in memoria quelli di prova; finche' ci sono, niente si salva (`CatalogPersistence.loadTestData`).
+    /// Le @Published le scrive l'accesso alla memoria, come per ogni altra modifica; la riga di registro e' sua.
+    func injectTestData(songs: [Song], setlists: [Setlist]) async {
+        await persistence.loadTestData(songs: songs, setlists: setlists)
     }
     #endif
 
@@ -339,6 +353,12 @@ final class QBeatsStore: ObservableObject {
         case .saved(let files, let songs, let setlists, let backtracks):
             os_log("[Q-BEATS][STORE] salvataggio ok file:%d canzoni:%d scalette:%d basi:%d",
                    log: .default, type: .default, files, songs, setlists, backtracks)
+        case .testDataLoaded(let songs, let setlists):
+            os_log("[Q-BEATS][STORE] dati di prova in memoria canzoni:%d scalette:%d",
+                   log: .default, type: .default, songs, setlists)
+        case .realDataBack(let songs, let setlists, let backtracks):
+            os_log("[Q-BEATS][STORE] ritorno ai dati veri canzoni:%d scalette:%d basi:%d",
+                   log: .default, type: .default, songs, setlists, backtracks)
         }
     }
 

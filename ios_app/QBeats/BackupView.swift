@@ -13,6 +13,8 @@ struct BackupView: View {
     @State private var isExporting = false
     @State private var exportedURL: URL? = nil
     @State private var exportError: String? = nil
+    /// A448 (par. 2.8): l'errore e' un rifiuto del negozio (E1, dati di prova): la riga porta il divieto a sinistra.
+    @State private var exportErrorIsRefusal = false
     @State private var showShareSheet = false
 
     private var estimatedAudioSize: Int64 {
@@ -87,7 +89,11 @@ struct BackupView: View {
 
                 if let err = exportError {
                     SwiftUI.Section {
-                        Text(err).foregroundColor(.red).font(.caption)
+                        if exportErrorIsRefusal {
+                            CatalogRefusalRow(text: err)
+                        } else {
+                            Text(err).foregroundColor(.red).font(.caption)
+                        }
                     }
                 }
             }
@@ -115,16 +121,23 @@ struct BackupView: View {
                 selectedSetlistIDs = Set(store.setlists.map(\.id))
             }
         }
+        .testDataStrip(on: .appSheet)   // A448: la striscia dei dati di prova
     }
 
     private func doExport() {
         isExporting = true
         exportError = nil
-        let settings: AppSettings? = includeSettings ? AppSettings.load() : nil
-        let songs = store.songs.filter { selectedSongIDs.contains($0.id) }
-        let setlists = store.setlists.filter { selectedSetlistIDs.contains($0.id) }
-        Task {
+        exportErrorIsRefusal = false
+        Task { @MainActor in
             do {
+                // A448 (03/12/2026, par. 2.3) — il permesso prima di leggere canzoni e show, sul filo principale: coi dati
+                // di prova in memoria non si legge niente.
+                if let refusal = CatalogAccessError.exportRefusal(await store.exportPermission()) {
+                    throw refusal
+                }
+                let settings: AppSettings? = includeSettings ? AppSettings.load() : nil
+                let songs = store.songs.filter { selectedSongIDs.contains($0.id) }
+                let setlists = store.setlists.filter { selectedSetlistIDs.contains($0.id) }
                 let url = try await QBeatsBackupManager.export(
                     settings: settings,
                     songs: songs,
@@ -138,6 +151,7 @@ struct BackupView: View {
                        url.lastPathComponent)
             } catch {
                 exportError = error.localizedDescription
+                exportErrorIsRefusal = error is CatalogAccessError
                 os_log("[BackupView] Export error: %{public}@", log: .default, type: .error,
                        error.localizedDescription)
             }

@@ -7,6 +7,12 @@ import XCTest
 
 final class CatalogPersistenceTests: XCTestCase {
 
+    // A448 (par. 2.11): la preparazione unica, fuori dal tempo delle prove.
+    override class func setUp() {
+        super.setUp()
+        CatalogTestPreparation.run()
+    }
+
     private typealias D = CatalogTestData
 
     // MARK: a) la decisione del 2.2, tutte le 27 combinazioni

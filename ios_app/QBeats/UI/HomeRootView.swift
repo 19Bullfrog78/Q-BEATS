@@ -52,6 +52,7 @@ struct HomeRootView: View {
                     .padding(.top, 60)
                     .padding(.trailing, 20)
             }
+            .testDataStrip(on: .debugCover, backdrop: Color(.systemBackground))   // A448
         }
         #endif
     }

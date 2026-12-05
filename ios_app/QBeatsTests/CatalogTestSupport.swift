@@ -160,6 +160,38 @@ final class CatalogTestLog {
     var events: [CatalogLogEvent] = []
 }
 
+/// A448 (03/12/2026, mandato par. 2.11) — la preparazione unica delle prove del catalogo, fuori dal loro tempo: la prima
+/// volta che il processo usa NSFileCoordinator nel simulatore appena acceso della CI la chiamata ha preso 8,7 s a priorita'
+/// utility e 9,8 s a priorita' utente, nello stesso momento (run 917, commit 3f5205e0, riga «lettura-coordinatore» di
+/// testO2b e riga «battito utente-coordinatore»); dopo, a priorita' utente, al massimo 3,0 s. Una scrittura e una lettura
+/// vere, a priorita' utente, in una cartella sua; il suo tempo massimo e' a parte (240 s) e il tempo preso si scrive nel
+/// registro della run.
+enum CatalogTestPreparation {
+    /// Una volta sola per processo, dal setUp di ogni classe del catalogo.
+    static func run() { _ = once }
+
+    private static let once: Void = {
+        let begin = Date()
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("qbeats_preparazione_\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent(CatalogFile.songs.rawValue)
+            _ = CatalogDiskIO.coordinatedWrite(Data("[]".utf8), to: file, removeTemporaryIfDestinationGone: true,
+                                               replace: CatalogDiskIO.live.replaceItem)
+            _ = CatalogDiskIO.coordinatedRead(file)
+            try? FileManager.default.removeItem(at: folder)
+            done.signal()
+        }
+        thread.qualityOfService = .userInitiated
+        thread.start()
+        let finished = done.wait(timeout: .now() + 240) == .success
+        let seconds = String(format: "%.3f", Date().timeIntervalSince(begin))
+        print("[A448] preparazione delle prove del catalogo: \(finished ? "fatta" : "TEMPO SCADUTO") in \(seconds) s")
+    }()
+}
+
 /// Un segnale della prova: chi lo incontra lo segna (`started`) e aspetta `release()` (al massimo 10 s).
 final class CatalogTestGate: @unchecked Sendable {
     let started: XCTestExpectation
@@ -352,18 +384,23 @@ extension XCTestCase {
             io: io,
             memory: memory.access,
             alerts: alerts,
+            diskPriority: .userInitiated,   // A448: la priorita' del banco (CatalogPersistence.diskPriority)
             log: { event in log?.events.append(event) })
     }
 
     /// A443 seguito-2 — il tempo massimo per l'inizio di una lettura fermata da `armReadGate` (`gate.started`): lo
-    /// stesso dei 60 s qui sotto. Con 5 s la run 46176007268 e' caduta su testO6d (attesa scaduta, il resto della prova
-    /// passato; nella stessa run testO2b ha preso 14,8 s contro 0,57 s della run 46129555146).
+    /// stesso dei 60 s qui sotto (la causa delle cadute e la cura: A448, qui sotto). Con 5 s la run 46176007268 e' caduta su testO6d
+    /// (attesa scaduta, il resto della prova passato; nella stessa run testO2b ha preso 14,8 s contro 0,57 s della run 46129555146).
     var catalogGateTimeout: TimeInterval { 60 }
 
     /// Il valore di un Task, con un tempo massimo di XCTest.
     @MainActor
     /// Il tempo massimo di base e' 60 s: nel simulatore della CI la prima lettura di file di una run ha preso fino a
     /// 33 s (testB, run 46121768849; testO2b 22,8 s, run 46123663056; con 10 s la run 46125462401 e' caduta su testO2b).
+    /// ⚠️ CORRETTO A448 (03/12/2026, mandato par. 2.11): la causa, misurata, non era la prima lettura da sola. Il runner e'
+    /// sovraccarico (carico 69-456 su 3 processori, run 917) e il negozio leggeva e scriveva a priorita' utility, che li'
+    /// aspetta: fino a 22,6 s per un file piccolo, contro 0,13 s a priorita' utente. Curato con la priorita' del banco e
+    /// con la preparazione unica (CatalogTestPreparation); i 60 s restano.
     func catalogValue<T: Sendable>(of task: Task<T, Never>, _ what: String,
                                    timeout: TimeInterval = 60) async -> T? {
         let done = XCTestExpectation(description: what)

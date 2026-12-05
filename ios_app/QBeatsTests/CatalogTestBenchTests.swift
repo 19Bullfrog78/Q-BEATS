@@ -7,6 +7,12 @@ import XCTest
 
 final class CatalogTestBenchTests: XCTestCase {
 
+    // A448 (par. 2.11): la preparazione unica, fuori dal tempo delle prove.
+    override class func setUp() {
+        super.setUp()
+        CatalogTestPreparation.run()
+    }
+
     private typealias D = CatalogTestData
     private typealias B = CatalogTestBench
 
