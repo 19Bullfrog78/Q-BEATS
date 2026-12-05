@@ -1,4 +1,7 @@
 import SwiftUI
+import os
+
+private let songListLogger = Logger(subsystem: "com.bullfrog.qbeats", category: "SongListView")
 
 /// Q-Stage › Songs — catalogo canzoni (F2.4).
 /// Passata grafica CD (27/06): palette BLU NOTTE, font Inter (titolo + nome brano) +
@@ -12,7 +15,11 @@ import SwiftUI
 struct SongListView: View {
     let onExit: () -> Void
     @ObservedObject private var store = QBeatsStore.shared
-    @State private var path = NavigationPath()
+    // A448 seguito 2 (05/12/2026; D1 del collaudo del 05/12) — la pila e' una lista di identificativi di canzoni (la
+    // forma di Apple per una pila che il codice legge e cambia: `NavigationStack`, «Manage navigation state»,
+    // https://developer.apple.com/documentation/swiftui/navigationstack, e `init(path:root:)`, iOS 16.0+). Un id che
+    // non e' piu' nella libreria esce dalla pila solo con la regola di `Models/SongEditorStack.swift`.
+    @State private var path: [UUID] = []
     @State private var editMode: EditMode = .inactive
 
     var body: some View {
@@ -33,10 +40,33 @@ struct SongListView: View {
                 if let song = store.songs.first(where: { $0.id == id }) {
                     SongEditorView(song: song)
                 } else {
-                    notFound
+                    notFound(id)
                 }
             }
         }
+        // A448 seguito 2 — se la canzone aperta nell'editor non e' piu' nella libreria, si torna da soli alla lista.
+        // Il valore nuovo arriva prima che sia scritto (`@Published` pubblica nel `willSet`,
+        // https://developer.apple.com/documentation/combine/published): la pila si accorcia nello stesso giro in cui
+        // cambiano le canzoni, e senza animazione, cosi' «Song not found» non si disegna nel passaggio.
+        .onReceive(store.$songs) { songs in
+            trimStack(library: songs.map(\.id), road: "libreria-cambiata")
+        }
+        // E il controllo si rifa' quando la pila torna sullo schermo (per esempio dalle linguette Shows o Media):
+        // l'azione finisce prima del primo fotogramma (https://developer.apple.com/documentation/swiftui/view/onappear(perform:)).
+        .onAppear {
+            trimStack(library: store.songs.map(\.id), road: "pila-di-nuovo-sullo-schermo")
+        }
+    }
+
+    /// Accorcia la pila con la regola del banco, senza animazione, e scrive una riga nel registro col primo id tolto.
+    private func trimStack(library: [UUID], road: String) {
+        let kept = SongEditorStack.kept(path, library: library)
+        guard kept.count < path.count else { return }
+        let gone = path[kept.count]
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { path = kept }
+        songListLogger.notice("[Q-STAGE][EDITOR] ritorno da solo alla lista canzone:\(gone.uuidString, privacy: .public) strada:\(road, privacy: .public)")
     }
 
     // Titolo "Songs" (Inter ExtraBold) + sottotitolo + (Reorder) + FAB "+".
@@ -128,12 +158,27 @@ struct SongListView: View {
         }
     }
 
-    private var notFound: some View {
-        ZStack {
-            QStageTheme.bg.ignoresSafeArea()
-            Text("Song not found").foregroundColor(QStageTheme.text2)
+    // A448 seguito 2 — «Song not found» resta solo come rete: in cima la barra dell'editor (`SongEditorView`), «SONGS»
+    // come ritorno e «EDIT SONG» come briciola, senza SAVE. Il ritorno toglie dalla pila la canzone che non c'e' (con la
+    // regola di `Models/SongEditorStack.swift`) e mostra la lista. Il testo, lo sfondo e la barra in basso come prima.
+    private func notFound(_ id: UUID) -> some View {
+        GeometryReader { geo in
+            let sf = geo.size.width / 390
+            ZStack {
+                QStageTheme.bg.ignoresSafeArea()
+                Text("Song not found").foregroundColor(QStageTheme.text2)
+                VStack(spacing: 0) {
+                    QStageNavBar(backTitle: "SONGS", onBack: { leaveNotFound(id) }, crumb: "EDIT SONG", sf: sf)
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func leaveNotFound(_ id: UUID) {
+        songListLogger.notice("[Q-STAGE][EDITOR] ritorno da Song not found canzone:\(id.uuidString, privacy: .public)")
+        path = SongEditorStack.kept(path, library: store.songs.map(\.id))
     }
 
     // MARK: - Actions (CRUD async via store; continuazione su main per path/UI)
