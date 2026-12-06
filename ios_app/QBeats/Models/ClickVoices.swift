@@ -14,8 +14,9 @@ import Foundation
 //    999 BPM, suddivisione fino a ×4, swing fino a 0,75, frequenze 1000…1000000 Hz) nessuna voce viene mai rubata: due
 //    battiti di fila distano più di un click, e di suddivisioni vive insieme non ce ne sono mai più di tre (referto A449,
 //    par. 3 c: la formula e la prova);
-//  · A.4 — il furto: fuori da quel dominio (un `setSubdivision` immediato in corsa, un salto di posizione della correzione
-//    di fase o della linea propria, uno swing sopra 0,75) può arrivare un click con tutte le voci del suo tipo occupate.
+//  · A.4 — il furto: fuori dal regime (un `setSubdivision` immediato in corsa, un salto di posizione della correzione
+//    di fase o della linea propria) o fuori da quel dominio (uno swing sopra 0,75) può arrivare un click con tutte le
+//    voci del suo tipo occupate.
 //    Allora si prende la voce più vecchia, e quello che le restava finisce con una sfumatura lineare di 2 ms a partire dal
 //    campione del click nuovo: mai un taglio;
 //  · A.5 — il click zittito non scrive campioni e non prende una voce; un evento col campione fuori dal buffer si salta;

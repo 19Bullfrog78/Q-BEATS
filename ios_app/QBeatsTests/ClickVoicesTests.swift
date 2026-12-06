@@ -85,7 +85,7 @@ private final class A449Buffer {
 
 // MARK: - Gli eventi di un buffer
 
-/// Gli eventi di un buffer come li passa il ponte al motore (`metronome_processBuffer`, MetronomeDSPBridge.mm:107-124 @
+/// Gli eventi di un buffer come li passa il ponte al motore (`metronome_processBuffer`, MetronomeDSPBridge.mm:107-123 @
 /// 4762e71b): tre vettori di 16 posti e il conto; oltre il sedicesimo l'evento si perde. In più, per ogni evento, il segno
 /// del battito zittito (`muteThisEvent`, A421 U9).
 private struct A449BufferEvents {
@@ -226,9 +226,9 @@ private func a449VoicesBuffer(_ voices: ClickVoices, dst: UnsafeMutablePointer<F
 // MARK: - Gli eventi del DSP a regime
 
 /// I CAMPIONI DEGLI EVENTI COME LI DÀ IL DSP, a regime (tempo, suddivisione e swing fissi). Provenienza, tutto in
-/// `core_engine/MetronomeDSP.cpp` @ 4762e71b: il costruttore (:10-43: metro 4, accento sul primo battito, suddivisione ×1),
-/// `setSubdivision` (:273-279), `subdivIntervalForPhase` (:281-287), `resetForStart` (:312-345, qui col battito 0) e
-/// `processBuffer` (:536-665). Il DSP guarda ogni campione del buffer; qui si salta da un evento al successivo: fra due
+/// `core_engine/MetronomeDSP.cpp` @ 4762e71b: il costruttore (:8-43: metro 4, accento sul primo battito, suddivisione ×1),
+/// `setSubdivision` (:274-280), `subdivIntervalForPhase` (:282-287), `resetForStart` (:308-345, qui col battito 0) e
+/// `processBuffer` (:515-666). Il DSP guarda ogni campione del buffer; qui si salta da un evento al successivo: fra due
 /// eventi lo stato non cambia, quindi i campioni sono gli stessi. Il battito esce al campione arrotondato di
 /// `_exactNextBeatSample`, che poi avanza della durata del battito; dopo un battito la prima suddivisione è attesa al suo
 /// campione intero più il passo, e dopo ogni suddivisione la successiva al suo campione intero più il passo; una

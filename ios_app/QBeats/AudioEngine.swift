@@ -527,7 +527,8 @@ class AudioEngine: ObservableObject {
     private var beatTotal            : Int = 0
     // A449 — le voci del click al posto delle tre code (`clickPlayhead`, `accentPlayhead`, `subdivPlayhead`): 1 voce
     // per il battito, 1 per l'accento, 3 per la suddivisione (`Models/ClickVoices.swift`). Due click dello stesso tipo
-    // che si accavallano si sommano interi, senza il taglio di prima. Accesso SOLO su audioQueue.
+    // che si accavallano si sommano interi, senza il taglio di prima; se tutte le voci del tipo sono occupate la più
+    // vecchia finisce con una sfumatura di 2 ms (A.4). Accesso SOLO su audioQueue.
     private let clickVoices          = ClickVoices()
     private var _clickMuted: Bool = false   // accesso SOLO su audioQueue
     private var _linkMode: LinkMode = .standalone   // accesso SOLO su audioQueue
