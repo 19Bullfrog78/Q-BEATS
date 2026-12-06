@@ -8,6 +8,8 @@ import UIKit
 // 1. isRunning, clickPlayhead, accentPlayhead, bufferCount, beatTotal,
 //    clickSamples, accentedClickSamples, offsets, accents
 //    sono accedute ESCLUSIVAMENTE su audioQueue.
+//    ⚠️ CORRETTO A449 (06/12/2026): `clickPlayhead` e `accentPlayhead` non ci sono più; al loro posto le voci del
+//    click (`clickVoices`, `Models/ClickVoices.swift`), accedute anch'esse solo su audioQueue.
 // 2. clickStatus, isPlaying, beatsPerBar sono @Published:
 //    ogni write avviene su DispatchQueue.main.async.
 //    beatsPerBar è scritto dalla UI (main thread) tramite Picker;
@@ -523,9 +525,11 @@ class AudioEngine: ObservableObject {
     private var isRunning            = false
     private var bufferCount          : Int = 0
     private var beatTotal            : Int = 0
-    private var clickPlayhead        : Int = -1
-    private var accentPlayhead       : Int = -1
-    private var subdivPlayhead       : Int = -1
+    // A449 — le voci del click al posto delle tre code (`clickPlayhead`, `accentPlayhead`, `subdivPlayhead`): 1 voce
+    // per il battito, 1 per l'accento, 3 per la suddivisione (`Models/ClickVoices.swift`). Due click dello stesso tipo
+    // che si accavallano si sommano interi, senza il taglio di prima; se tutte le voci del tipo sono occupate la più
+    // vecchia finisce con una sfumatura di 2 ms (A.4). Accesso SOLO su audioQueue.
+    private let clickVoices          = ClickVoices()
     private var _clickMuted: Bool = false   // accesso SOLO su audioQueue
     private var _linkMode: LinkMode = .standalone   // accesso SOLO su audioQueue
     // A360 — copia su audioQueue di `linkUserEnabled` (la mano dell'utente): la legge
@@ -893,6 +897,8 @@ class AudioEngine: ObservableObject {
     // I buffer successivi NON chiamano metronome_processBuffer (no beat fantasma)
     // ma continuano a drenare clickPlayhead/accentPlayhead/subdivPlayhead esistenti.
     // Quando tutti i playhead sono < 0 → dispatch _pendingEndClosure → stop reale.
+    // ⚠️ CORRETTO A449 (06/12/2026): i tre playhead non ci sono più. I buffer dopo continuano a scrivere le voci del
+    // click (`clickVoices`), e lo stop reale parte quando nessuna voce è attiva (`clickVoices.hasActiveVoice` falso).
     // Sample-accurate: il dispatch arriva quando l'ultimo click è stato riprodotto
     // integralmente, non con timer arbitrari su main thread.
     private var _sectionEndPending: Bool = false
@@ -8379,9 +8385,8 @@ class AudioEngine: ObservableObject {
                 // Vedi commento in stopSync() per la motivazione di non
                 // toccare _sectionTotalBeats e _onSectionEnd.
                 self._sectionBeatCounter = 0
-                self.clickPlayhead    = -1
-                self.accentPlayhead   = -1
-                self.subdivPlayhead   = -1
+                // A449 (A.6) — al posto dei tre playhead a -1: tutte le voci del click azzerate.
+                self.clickVoices.reset()
                 // A386 · B2c — ogni avvio del motore abbassa l'orologio proprio (la coda di uno
                 // stop dopo DA SOLO è finita) e azzera il campione dell'ultimo battito, che conta
                 // dal primo buffer di questo avvio. Chi è ancora DA SOLO (ripresa dopo
@@ -10778,6 +10783,10 @@ class AudioEngine: ObservableObject {
             accentedClickSamples    = generateClickSamples(frequency: 1500.0)
             subdivisionClickSamples = generateClickSamples(frequency: 800.0)
             _clickSampleRateQ = sampleRate
+            // A449 (A.6) — i campioni nuovi entrano nelle voci del click, che si azzerano nello stesso passo: una voce
+            // non legge mai un vettore di un'altra lunghezza. Qui il motore è fermo (esito «aggiornata»).
+            clickVoices.load(beat: clickSamples, accent: accentedClickSamples, subdivision: subdivisionClickSamples,
+                             sampleRate: sampleRate)
         }
         if outcome.requestsIOBuffer, let duration = SampleRateDecision.ioBufferDuration(rate: outcome.rate) {
             do {
@@ -11192,10 +11201,10 @@ class AudioEngine: ObservableObject {
         // click è stato riprodotto integralmente: dispatch closure stop ora.
         // Sample-accurate: il completion handler dell'ultimo buffer ci ha
         // svegliato esattamente quando l'audio era esaurito.
+        // ⚠️ CORRETTO A449 (06/12/2026): «tutti i playhead sono esauriti» è «nessuna voce del click è attiva»
+        // (`clickVoices.hasActiveVoice` falso: nessun click a metà e nessuna sfumatura in attesa).
         if self._sectionEndPending
-            && self.clickPlayhead < 0
-            && self.accentPlayhead < 0
-            && self.subdivPlayhead < 0 {
+            && !self.clickVoices.hasActiveVoice {
             os_log("[Q-BEATS][DRAIN] entered — bufCount:%d beatTick:%d",
                    log: .default, type: .default,
                    self.bufferCount, self.beatTickCounter)
@@ -11600,6 +11609,8 @@ class AudioEngine: ObservableObject {
         // questo evita che vengano generati click "fantasma" in attesa che
         // il drain finisca. I playhead esistenti (clickPlayhead/accent/subdiv)
         // continuano comunque a essere drenati nel buffer corrente sotto.
+        // ⚠️ CORRETTO A449 (06/12/2026): «I playhead esistenti» sono le voci del click (`clickVoices`), che
+        // `beginBuffer` continua a scrivere nel buffer corrente qui sotto.
         let beatCount: UInt32
         if self._sectionEndPending {
             beatCount = 0
@@ -11618,32 +11629,13 @@ class AudioEngine: ObservableObject {
 
         let muteGain: Float = self._clickMuted ? 0.0 : 1.0
 
-        if clickPlayhead >= 0 && !clickSamples.isEmpty {
-            let remaining = clickSamples.count - clickPlayhead
-            let writeLen  = min(remaining, Int(bufferSize))
-            let gain      = Float(beatVolume) * muteGain
-            for j in 0..<writeLen { dst[j] += clickSamples[clickPlayhead + j] * gain }
-            clickPlayhead += writeLen
-            if clickPlayhead >= clickSamples.count { clickPlayhead = -1 }
-        }
-
-        if accentPlayhead >= 0 && !accentedClickSamples.isEmpty {
-            let remaining = accentedClickSamples.count - accentPlayhead
-            let writeLen  = min(remaining, Int(bufferSize))
-            let gain      = Float(accentVolume) * muteGain
-            for j in 0..<writeLen { dst[j] += accentedClickSamples[accentPlayhead + j] * gain }
-            accentPlayhead += writeLen
-            if accentPlayhead >= accentedClickSamples.count { accentPlayhead = -1 }
-        }
-
-        if subdivPlayhead >= 0 && !subdivisionClickSamples.isEmpty {
-            let remaining = subdivisionClickSamples.count - subdivPlayhead
-            let writeLen  = min(remaining, Int(bufferSize))
-            let gain      = Float(subdivVolume) * muteGain
-            for j in 0..<writeLen { dst[j] += subdivisionClickSamples[subdivPlayhead + j] * gain }
-            subdivPlayhead += writeLen
-            if subdivPlayhead >= subdivisionClickSamples.count { subdivPlayhead = -1 }
-        }
+        // A449 — le voci del click che continuano dal buffer di prima, al posto delle tre code: stesso ordine (battito,
+        // accento, suddivisione), ognuna col guadagno del suo tipo in questo buffer (A.1, A.7). Nessuna allocazione e
+        // nessun vettore passato: `ClickVoices` scrive in `dst` dalla sua memoria.
+        clickVoices.beginBuffer(into: dst, frames: Int(bufferSize),
+                                beatGain: Float(beatVolume) * muteGain,
+                                accentGain: Float(accentVolume) * muteGain,
+                                subdivisionGain: Float(subdivVolume) * muteGain)
 
         if beatCount > 0 {
             if let mh = midiEngineHandle {
@@ -11670,6 +11662,7 @@ class AudioEngine: ObservableObject {
                 // (`noteLateBeatCorrectionQ`) si conta — contatore, LED, sezione — e non si suona: niente campioni e niente
                 // coda armata, più sotto. Il contatore di sospetto: la correzione ha alzato il segno ma il primo evento non è
                 // un battito al primo campione.
+                // ⚠️ CORRETTO A449 (06/12/2026): «niente coda armata» è «nessuna voce presa» (`clickVoices.addEvent`, più sotto).
                 let muteThisEvent = self._muteLateBeatThisBufferQ && i == 0 && isBeat && offset == 0
                 if self._muteLateBeatThisBufferQ && i == 0 {
                     if muteThisEvent {
@@ -11895,6 +11888,8 @@ class AudioEngine: ObservableObject {
                     // residuo nei buffer successivi. Quando tutti i playhead sono
                     // esauriti (controllo all'inizio di scheduleNextBuffer), il
                     // dispatch della closure arriva sample-accurate.
+                    // ⚠️ CORRETTO A449 (06/12/2026): al posto dei playhead le voci del click (`clickVoices`); il
+                    // controllo all'inizio di `scheduleNextBuffer` chiede «nessuna voce attiva».
                     if self._sectionTotalBeats > 0 {
                         self._sectionBeatCounter += 1
                         if self._sectionBeatCounter >= self._sectionTotalBeats {
@@ -12039,20 +12034,17 @@ class AudioEngine: ObservableObject {
                     }
                 }
 
-                let samples: [Float]
+                let kind: ClickVoices.Kind
                 let gain: Float
-                if isAccent    { samples = accentedClickSamples; gain = Float(accentVolume) * muteGain }
-                else if isBeat { samples = clickSamples; gain = Float(beatVolume) * muteGain }
-                else           { samples = subdivisionClickSamples; gain = Float(subdivVolume) * muteGain }
+                if isAccent    { kind = .accent; gain = Float(accentVolume) * muteGain }
+                else if isBeat { kind = .beat; gain = Float(beatVolume) * muteGain }
+                else           { kind = .subdivision; gain = Float(subdivVolume) * muteGain }
                 // A421 — U9: il battito zittito non scrive campioni e non arma la coda del click.
-                guard offset < Int(bufferSize), !samples.isEmpty, !muteThisEvent else { continue }
-                let writeLen = min(samples.count, Int(bufferSize) - offset)
-                for j in 0..<writeLen { dst[offset + j] += samples[j] * gain }
-                if writeLen < samples.count {
-                    if isAccent    { accentPlayhead = writeLen }
-                    else if isBeat { clickPlayhead  = writeLen }
-                    else           { subdivPlayhead = writeLen }
-                }
+                // ⚠️ CORRETTO A449 (06/12/2026): «non arma la coda del click» è «non prende una voce» (A.5). Il click parte
+                // al suo campione e si somma intero anche se il precedente del suo tipo non è finito (A.1): prima la sua
+                // coda riscriveva quella del precedente, con un taglio. L'evento col campione fuori dal buffer e i campioni
+                // non ancora caricati si saltano dentro `addEvent`, come prima.
+                clickVoices.addEvent(kind, offset: offset, gain: gain, muted: muteThisEvent, into: dst)
             }
         }
 
