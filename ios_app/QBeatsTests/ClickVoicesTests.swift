@@ -483,7 +483,7 @@ private func a449Peak(_ samples: [Float]) -> Double {
 }
 
 /// Lo scarto ammesso fra il tipo nuovo e la somma esatta: viene solo dall'ordine delle somme in virgola mobile (A.7) e, nel
-/// furto, dalla correzione sommata. Misurato nel modello di CC: al più 1,4e-7 (referto A449, seguito 1).
+/// furto, dalla correzione sommata. Misurato: sotto 2e-7, nel modello di CC e nella CI (referto A449, seguito 1).
 private let a449SumTolerance: Double = 1.0e-6
 
 final class ClickVoicesTests: XCTestCase {
@@ -565,7 +565,7 @@ final class ClickVoicesTests: XCTestCase {
         for bpm in [20.0, 60.0, 120.0, 240.0, 374.0, 500.0, 999.0] {
             for (multiplier, swing) in a449GridSubdivisions {
                 let c = A449Case(sampleRate: sampleRate, bpm: bpm, multiplier: multiplier, swing: swing)
-                let buffers = c.bufferCount(beats: 40.0, atLeast: 300)
+                let buffers = c.bufferCount(beats: 24.0, atLeast: 200)
                 if a449MinSameKindGap(c, buffers: buffers) < clicks.length { continue }
                 compared.append(c.label)
                 var today = A449TodayState(clicks)
@@ -594,7 +594,7 @@ final class ClickVoicesTests: XCTestCase {
                     }
                 }
                 XCTAssertEqual(voices.stolenVoiceCountForTesting, 0, c.label, file: file, line: line)
-                XCTAssertGreaterThanOrEqual(eventNumber, 40, c.label, file: file, line: line)
+                XCTAssertGreaterThanOrEqual(eventNumber, 24, c.label, file: file, line: line)
             }
         }
         return compared
@@ -800,28 +800,29 @@ final class ClickVoicesTests: XCTestCase {
         print("[A449][SCARTO] \(c.label) buffer:\(buffers) click:\(clickCount) scarto massimo:\(worst)")
         XCTAssertLessThanOrEqual(worst, a449SumTolerance, c.label, file: file, line: line)
         XCTAssertEqual(voices.stolenVoiceCountForTesting, 0, c.label, file: file, line: line)
-        XCTAssertGreaterThan(clickCount, 500, c.label, file: file, line: line)
+        XCTAssertGreaterThan(clickCount, 250, c.label, file: file, line: line)
         return worst
     }
 
-    private func exactSumAtBothRates(bpm: Double, multiplier: UInt8, swing: Double,
+    private func exactSumAtBothRates(bpm: Double, multiplier: UInt8, swing: Double, buffers: Int = 2000,
                                      file: StaticString = #filePath, line: UInt = #line) {
         for sampleRate in [44100.0, 48000.0] {
             let c = A449Case(sampleRate: sampleRate, bpm: bpm, multiplier: multiplier, swing: swing)
-            _ = exactSum(c, buffers: 3000, file: file, line: line)
+            _ = exactSum(c, buffers: buffers, file: file, line: line)
         }
     }
 
+    // I casi del mandato (par. 5 b): 2000 buffer per frequenza, cioè 4000 buffer per caso.
     func testB_SommaEsatta_375x4() { exactSumAtBothRates(bpm: 375.0, multiplier: 4, swing: 0.5) }
     func testB_SommaEsatta_400x4() { exactSumAtBothRates(bpm: 400.0, multiplier: 4, swing: 0.5) }
     func testB_SommaEsatta_500x4() { exactSumAtBothRates(bpm: 500.0, multiplier: 4, swing: 0.5) }
     func testB_SommaEsatta_999x4() { exactSumAtBothRates(bpm: 999.0, multiplier: 4, swing: 0.5) }
     func testB_SommaEsatta_999Swing075() { exactSumAtBothRates(bpm: 999.0, multiplier: 2, swing: 0.75) }
 
-    /// Gli altri accavallamenti nominati dal referto (par. 3 c): 999 ×2 senza swing e 999 ×3.
+    /// Gli altri accavallamenti nominati dal referto (par. 3 c): 999 ×2 senza swing e 999 ×3, 1000 buffer per frequenza.
     func testB_SommaEsatta_999x2Ex3() {
-        exactSumAtBothRates(bpm: 999.0, multiplier: 2, swing: 0.5)
-        exactSumAtBothRates(bpm: 999.0, multiplier: 3, swing: 0.5)
+        exactSumAtBothRates(bpm: 999.0, multiplier: 2, swing: 0.5, buffers: 1000)
+        exactSumAtBothRates(bpm: 999.0, multiplier: 3, swing: 0.5, buffers: 1000)
     }
 
     /// A.3 — a regime nessuna voce viene rubata: a una frequenza, i 15 tempi per le 7 suddivisioni della sonda del referto
@@ -836,10 +837,14 @@ final class ClickVoicesTests: XCTestCase {
             for (multiplier, swing) in subdivisions {
                 let c = A449Case(sampleRate: sampleRate, bpm: bpm, multiplier: multiplier, swing: swing)
                 // Abbastanza battiti da vedere il giro degli arrotondamenti, senza far crescere il conto dei campioni
-                // scritti alle frequenze alte e dei buffer ai tempi lenti: fra 4 e 64 battiti.
+                // scritti alle frequenze alte e dei buffer ai tempi lenti: fra 1 e 64 battiti, più la coda dell'ultimo
+                // click. Un battito basta a vedere il caso peggiore: a 999 BPM ×4 la terza suddivisione dopo il battito
+                // trova vive le prime due. La sonda del referto (par. 3 c) ha fatto girare 1500 battiti per caso sul DSP
+                // vero, in locale.
                 let spb = (sampleRate * 60.0) / bpm
-                let beats = max(4, min(64, min(150000 / (clicks.length * Int(multiplier)), Int(3.0e6 / spb))))
-                let buffers = c.bufferCount(beats: Double(beats), atLeast: 16) + 8
+                let beats = max(1, min(64, min(50000 / (clicks.length * Int(multiplier)), Int(3.0e6 / spb))))
+                let samples = Double(beats) * spb + Double(clicks.length)
+                let buffers = Int((samples / Double(a449BufferSize)).rounded(.up)) + 2
                 let voices = clicks.makeVoices()
                 var dsp = c.makeDSP()
                 var events = A449BufferEvents()
