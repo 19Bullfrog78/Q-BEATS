@@ -32,15 +32,24 @@ class MetronomeDSP {
 public:
     MetronomeDSP(double sampleRate, double bpm);
 
-    void setBPM(double bpm);
-    void setSampleRate(double sr);
-    void setBeatsPerBar(uint32_t beatsPerBar);
+    // === A452 (07/12/2026; mandato A452, B.1) — SEI FUNZIONI CON UNA GUARDIA DEL DOMINIO RENDONO UN ESITO ===
+    // setBPM, setSampleRate, setBeatsPerBar, scheduleBPMChange, scheduleBeatsPerBarChange e resetForStart rendono
+    // un esito: true = «accettato» (la guardia di A445 ha lasciato passare il valore: la funzione ha scritto come
+    // prima), false = «rifiutato» (il valore è fuori dal dominio di EngineDomain.h: nessun campo scritto, come
+    // prima). Il comportamento non cambia: cambia solo che chi chiama lo può sapere. Senza [[nodiscard]]: i banchi
+    // chiamano queste funzioni anche senza leggere l'esito. Le funzioni di posizione (setBeatPosition,
+    // setBeatPositionTimeOnly) hanno anche loro una guardia ma restano senza esito (VERIFICA_REFEREE_A451, par. 4,
+    // punto 3); setTempoMap, l'altra funzione con una guardia, rendeva già un bool da prima.
+    bool setBPM(double bpm);
+    bool setSampleRate(double sr);
+    bool setBeatsPerBar(uint32_t beatsPerBar);
     void setAccentPattern(const uint8_t* pattern, uint32_t length);
     // multiplier: 1=nessuna, 2=crome, 3=terzine, 4=semicrome
     // swingRatio: [0.5, 1.0[ — 0.5=dritto, >0.5=swing (solo con multiplier==2)
     void setSubdivision(uint8_t multiplier, double swingRatio = 0.5);
     // Schedula cambio BPM al prossimo downbeat (thread-safe, non-RT).
-    void scheduleBPMChange(double newBPM);
+    // A452 — rende l'esito (vedi sopra, accanto a setBPM): false = tempo fuori dominio, niente armato.
+    bool scheduleBPMChange(double newBPM);
     // Cancella un cambio BPM schedulato non ancora scattato (thread-safe, non-RT).
     // No-op se nessun cambio è pendente. Simmetrica a scheduleBPMChange.
     void cancelPendingBPM();
@@ -74,7 +83,8 @@ public:
     // a BPB per transizioni di sezione seamless. NON resetta
     // _currentBeatInBar (lo gestisce il modulo % _beatsPerBar al downbeat).
     // NON scrive accent pattern di default.
-    void scheduleBeatsPerBarChange(uint32_t bpb);
+    // A452 — rende l'esito (vedi sopra, accanto a setBPM): false = metro fuori dominio, niente armato.
+    bool scheduleBeatsPerBarChange(uint32_t bpb);
 
     // Strada A — Cancella un cambio BPB schedulato non ancora scattato
     // (thread-safe, non-RT). No-op se nessun cambio è pendente.
@@ -117,7 +127,8 @@ public:
 
     // Fresh play: fissa _startAbsoluteBeat e azzera _currentBeatInBar.
     // Chiamare SOLO su start() senza resume.
-    void resetForStart(double startBeat);
+    // A452 — rende l'esito (vedi sopra, accanto a setBPM): false = battito fuori dominio, nessun campo scritto.
+    bool resetForStart(double startBeat);
 
     // Resume (post-interruzione/recovery): aggiorna posizione senza toccare
     // _startAbsoluteBeat. NB (Bug 2.b): il Link phase sync NON usa più questa

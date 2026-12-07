@@ -13,6 +13,10 @@ void* midi_engine_create(void);
 void  midi_engine_destroy(void* handle);
 bool  midi_engine_start(void* handle);
 void  midi_engine_stop(void* handle);
+// A452 (mandato A452, B.2) — midi_engine_sync_clock resta senza esito: l'esito del sequencer sulla frequenza lo
+// usa dentro. La copia della frequenza del ponte si scrive solo dopo che il sequencer ha accettato il valore:
+// dopo un rifiuto la copia resta quella di prima e la chiamata dopo riprova. Nessuna riga di registro (e' nel
+// cammino di ogni buffer).
 void  midi_engine_sync_clock(void* handle,
                               uint64_t currentSamplePosition,
                               uint64_t machTimeAtBufferStart,
@@ -21,7 +25,10 @@ void  midi_engine_send(void* handle,
                         const uint8_t* packet,
                         uint32_t       length,
                         uint64_t       samplePosition);
-void  midi_engine_set_bpm(void* handle, double bpm);
+// A452 (mandato A452, B.1) — rende l'esito del sequencer (MIDISequencer::setBPM): true = accettato, false =
+// rifiutato (tempo fuori dal dominio del motore, niente scritto) o puntatore nullo. In Swift questo esito non
+// decide niente (comanda il DSP: VERIFICA_REFEREE_A451, par. 4, punto 6) e si scarta in modo esplicito.
+bool  midi_engine_set_bpm(void* handle, double bpm);
 void  midi_engine_set_pattern(void* handle,
                                const MIDIEvent* events,
                                uint32_t count,

@@ -29,8 +29,14 @@ public:
     // setter hanno una guardia: un tempo fuori da 20…999 BPM o una frequenza fuori da 1000…1000000 Hz (il
     // dominio del motore, EngineDomain.h) è rifiutato senza scrivere niente, e il sequencer resta al tempo e
     // alla frequenza di prima (nasce a 120 e 48000). Le chiamate non rendono un esito.
-    void setBPM(double bpm);
-    void setSampleRate(double sampleRate);
+    // ⚠️ CORRETTO A452 (07/12/2026; mandato A452, B.1 e B.10). Qui sopra «Le chiamate non rendono un esito» non
+    // vale più: i due setter rendono true se hanno accettato il valore (e scritto come prima) e false se l'hanno
+    // rifiutato (niente scritto, come prima). L'esito della frequenza lo usa il ponte del MIDI
+    // (ios_app/QBeats/MIDIEngine.mm, midi_engine_sync_clock) per riprovare dopo un rifiuto. Resta vero che il
+    // sequencer nasce a 120 e 48000: da A452 il costruttore li legge da EngineDomain.h (kFallbackTempoBPM,
+    // kFallbackSampleRateHz), gli stessi valori di prima.
+    bool setBPM(double bpm);
+    bool setSampleRate(double sampleRate);
 
     // A445 — SOLO per i banchi di core_engine/tests: scrive i campioni per tick scavalcando le guardie dei due
     // setter qui sopra (e solo quelle), per provare la guardia in testa e la soglia di processBuffer.

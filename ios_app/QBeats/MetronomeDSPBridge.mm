@@ -10,17 +10,19 @@ void metronome_destroy(MetronomeHandle handle) {
     delete static_cast<MetronomeDSP*>(handle);
 }
 
-void metronome_setBPM(MetronomeHandle handle, double bpm) {
-    static_cast<MetronomeDSP*>(handle)->setBPM(bpm);
+// A452 (mandato A452, B.1) — sei funzioni di questo ponte rendono l'esito del DSP: true = accettato, false =
+// rifiutato (o puntatore nullo, dove il ponte lo controlla: il DSP non viene chiamato). Il resto e' com'era.
+bool metronome_setBPM(MetronomeHandle handle, double bpm) {
+    return static_cast<MetronomeDSP*>(handle)->setBPM(bpm);
 }
 
-void metronome_set_sample_rate(MetronomeHandle handle, double sampleRate) {
-    if (!handle) return;
-    static_cast<MetronomeDSP*>(handle)->setSampleRate(sampleRate);
+bool metronome_set_sample_rate(MetronomeHandle handle, double sampleRate) {
+    if (!handle) return false;
+    return static_cast<MetronomeDSP*>(handle)->setSampleRate(sampleRate);
 }
 
-void metronome_setBeatsPerBar(MetronomeHandle handle, uint32_t beatsPerBar) {
-    static_cast<MetronomeDSP*>(handle)->setBeatsPerBar(beatsPerBar);
+bool metronome_setBeatsPerBar(MetronomeHandle handle, uint32_t beatsPerBar) {
+    return static_cast<MetronomeDSP*>(handle)->setBeatsPerBar(beatsPerBar);
 }
 
 void metronome_setAccentPattern(MetronomeHandle handle, const uint8_t* pattern, uint32_t length) {
@@ -28,9 +30,9 @@ void metronome_setAccentPattern(MetronomeHandle handle, const uint8_t* pattern, 
     static_cast<MetronomeDSP*>(handle)->setAccentPattern(pattern, length);
 }
 
-void metronome_reset_for_start(MetronomeHandle handle, double startBeat) {
-    if (!handle) return;
-    static_cast<MetronomeDSP*>(handle)->resetForStart(startBeat);
+bool metronome_reset_for_start(MetronomeHandle handle, double startBeat) {
+    if (!handle) return false;
+    return static_cast<MetronomeDSP*>(handle)->resetForStart(startBeat);
 }
 
 void metronome_set_beat_position(MetronomeHandle handle, double beatPosition) {
@@ -127,9 +129,9 @@ void metronome_setSubdivision(MetronomeHandle handle, uint8_t multiplier, double
     static_cast<MetronomeDSP*>(handle)->setSubdivision(multiplier, swingRatio);
 }
 
-void metronome_schedule_bpm_change(MetronomeHandle handle, double newBPM) {
-    if (!handle) return;
-    static_cast<MetronomeDSP*>(handle)->scheduleBPMChange(newBPM);
+bool metronome_schedule_bpm_change(MetronomeHandle handle, double newBPM) {
+    if (!handle) return false;
+    return static_cast<MetronomeDSP*>(handle)->scheduleBPMChange(newBPM);
 }
 
 void metronome_cancel_pending_bpm(MetronomeHandle handle) {
@@ -138,8 +140,8 @@ void metronome_cancel_pending_bpm(MetronomeHandle handle) {
 }
 
 // Strada A — Bridge per nuove API DSP.
-void metronome_schedule_bpb_change(MetronomeHandle handle, uint32_t bpb) {
-    if (!handle) return;
+bool metronome_schedule_bpb_change(MetronomeHandle handle, uint32_t bpb) {
+    if (!handle) return false;
     auto _dsp = static_cast<MetronomeDSP*>(handle);
     // Bug 2.b — diagnostica arm-after-emit: fase di battuta del DSP all'ISTANTE
     // dell'arm, PRIMA dello store del dirty flag. beatInBarAtArm != 0 al confine
@@ -147,7 +149,7 @@ void metronome_schedule_bpb_change(MetronomeHandle handle, uint32_t bpb) {
     os_log(OS_LOG_DEFAULT,
            "[Q-BEATS][Bug2b-ARM] schedule_bpb_change reqBpb=%u beatInBarAtArm=%u",
            bpb, _dsp->getCurrentBeatInBar());
-    _dsp->scheduleBeatsPerBarChange(bpb);
+    return _dsp->scheduleBeatsPerBarChange(bpb);
 }
 
 void metronome_cancel_pending_bpb(MetronomeHandle handle) {

@@ -241,7 +241,7 @@ class AudioEngine: ObservableObject {
             DispatchQueue.main.async { self.currentAccentPattern = mappedPattern }
             audioQueue.async { [h, pattern, bpb, oldBpb] in
                 self._beatsPerBarQ = bpb
-                metronome_setBeatsPerBar(h, bpb)
+                _ = metronome_setBeatsPerBar(h, bpb)
                 if let lh = self.linkEngineHandle {
                     link_engine_set_quantum(lh, Double(bpb))
                 }
@@ -828,6 +828,10 @@ class AudioEngine: ObservableObject {
     /// il ritorno al tempo della sezione alla soglia di DA SOLO). Diverso da `_audioBPM` solo nel
     /// battito fra lo scambio di sezione e il battere, e quando il tempo viene da Link. È il
     /// tempo con cui si àncora la linea propria.
+    /// ⚠️ CORRETTO A452 (07/12/2026; mandato A452, B.3): «lo scrive chi dà un tempo al DSP» vale solo se il DSP ha
+    /// accettato quel tempo (l'esito di `metronome_setBPM`). Dopo un rifiuto questo specchio resta com'era, e così
+    /// `_linkTempoAdoptedQ`, `_audioBPM` e `currentBPM`. Al battere dello scambio (dove il DSP non viene chiamato)
+    /// si scrive come prima: lì l'esito è quello dell'armo, che decide se `_pendingBPMValue` c'è.
     private var _engineTempoQ: Double = 120.0
     /// LA LINEA DEL TEMPO PROPRIA (`OwnClockTimeline`): in DA SOLO prende il posto di quella di
     /// Link nella correzione a ogni buffer, e tiene il click sull'ora dell'apparecchio anche
@@ -963,6 +967,8 @@ class AudioEngine: ObservableObject {
     // scatto della ripresa cadeva fuori dalla griglia del DSP. Da A425 è l'origine del DSP: si scrive subito dopo ogni
     // `metronome_reset_for_start` (`= _dspOriginBeatQ`; al rientro `= startBeat`, lo stesso battito), e solo lì. Accesso su audioQueue
     // (la riga `[START] ENTRY` la legge sul filo del chiamante, come `originePrecedente=`).
+    // ⚠️ CORRETTO A452 (07/12/2026; mandato A452, B.3): «si scrive subito dopo ogni `metronome_reset_for_start`» vale solo se
+    // il DSP ha accettato il battito (l'esito della chiamata). Dopo un rifiuto resta com'era, come `_dspOriginBeatQ`.
     private var _startAbsoluteBeat: Double = 0.0
     // Bug 2.b ramo X — offset d'ingresso del Follower in BEAT (multiplo di bpb
     // su downbeat); 0 per Director/standalone/resume. Seminato nel work item
@@ -1086,6 +1092,8 @@ class AudioEngine: ObservableObject {
     private var _lastScheduledTicksQ: UInt64 = 0
     /// L'origine del DSP, il battito passato a `metronome_reset_for_start` (U9: la griglia dei battiti è l'origine più un
     /// intero); il battito zittito in questo buffer; i battiti zittiti dall'avvio del motore (azzerato a ogni `start()`).
+    /// ⚠️ CORRETTO A452 (07/12/2026; mandato A452, B.3): è l'ultimo battito che `metronome_reset_for_start` ha ACCETTATO;
+    /// dopo un rifiuto del DSP resta com'era.
     private var _dspOriginBeatQ: Double = 0
     private var _muteLateBeatThisBufferQ: Bool = false
     private var _lateBeatsMutedQ: Int = 0
@@ -1183,7 +1191,35 @@ class AudioEngine: ObservableObject {
     /// Lo specchio della frequenza del DSP: la scrive solo `applySampleRateQ`, insieme a `metronome_set_sample_rate`.
     /// Nasce col valore di `metronome_create` in `init` (la copia del motore alla nascita, 48000): il DSP non si rilegge,
     /// core_engine non cambia.
+    /// ⚠️ A452 (07/12/2026; mandato A452, B.7; VERIFICA_REFEREE_A451, par. 4, punto 8): questo specchio resta com'è anche
+    /// dopo un rifiuto del DSP (si scrive comunque, col valore dato): l'esito di `metronome_set_sample_rate` serve solo
+    /// alla riga «[Q-BEATS][DOMINIO]».
     private var _dspSampleRateQ: Double = 48000.0
+    // === A452 (07/12/2026) — GLI SPECCHI DI SWIFT DOPO UN RIFIUTO DEL MOTORE (mandato A452, B.3, B.4, B.9) ===
+    // Sei funzioni del DSP con una guardia del dominio rendono un esito (MetronomeDSPBridge.h; non le due di posizione). Sulle strade decise dal
+    // referee (VERIFICA_REFEREE_A451, par. 4) gli specchi di Swift si scrivono solo se la funzione del DSP che li decide
+    // ha accettato; con un rifiuto restano com'erano:
+    //  · del tempo (`metronome_setBPM`; allo scambio `metronome_schedule_bpm_change`): `_audioBPM`, `_engineTempoQ`,
+    //    `_linkTempoAdoptedQ` (anche quando la strada lo mette a `nil`), `currentBPM`, il tempo mandato a Link da
+    //    `applyBPM`, `_pendingBPMValue` e `_pendingBPMTargetTick` allo scambio;
+    //  · del metro (`metronome_setBeatsPerBar`; allo scambio `metronome_schedule_bpb_change`): `_beatsPerBarQ`, il
+    //    quanto mandato a Link, `beatsPerBar` sul principale insieme al suo segno `_suppressBeatsPerBarDidSet` (il
+    //    segno mai da solo: salterebbe il `didSet` dopo);
+    //  · dell'inizio (`metronome_reset_for_start`): `_dspOriginBeatQ` e `_startAbsoluteBeat`.
+    // Ogni specchio segue l'esito della SUA funzione. Comanda il DSP: l'esito del sequencer (`midi_engine_set_bpm`)
+    // qui non decide niente e si scarta. Le chiamate al motore, al MIDI e a Link restano tutte, nell'ordine e coi
+    // valori di prima; un rifiuto toglie solo l'invio a Link di uno specchio rifiutato. Tutto il resto (gli annulli
+    // degli armati, `_ownTimelineQ = nil`, le ri-ancore del sequencer, gli accenti, le ripetizioni, la suddivisione)
+    // resta com'era, anche dopo un rifiuto. Dentro il dominio non cambia niente; oggi nessun rifiuto si raggiunge.
+    // Senza handle (la chiamata al motore non parte) gli specchi si scrivono come prima.
+    // Fuori da questa cura, com'erano: il `didSet` di `beatsPerBar`, `scheduleBPMChange`, lo specchio della
+    // frequenza, le funzioni di posizione.
+    //
+    // LA RIGA «[Q-BEATS][DOMINIO]»: fuori dal cammino di ogni buffer, al primo rifiuto di un valore
+    // (`noteEngineOutcomeQ`). La regola del «primo» sta in `EngineRefusalMemory` (Models), col suo banco. Nel cammino
+    // di ogni buffer (`scheduleNextBuffer` e quello che chiama: il punto R del Follower, lo scambio a fine sezione)
+    // nessuna riga e nessuna lettura di questa memoria. Accesso SOLO su audioQueue.
+    private var _engineRefusalMemoryQ = EngineRefusalMemory()
     /// La frequenza con cui sono stati fatti i campioni del click, e quella dell'ultima durata del buffer chiesta alla
     /// sessione (0 = mai).
     private var _clickSampleRateQ: Double = 0
@@ -1356,15 +1392,25 @@ class AudioEngine: ObservableObject {
                            bpm, engine._engineTempoQ, bpm != engine._engineTempoQ ? 1 : 0)
                     // Il tempo in corso viene dalla sessione: alla soglia di DA SOLO il motore
                     // torna a quello della propria sezione (`followerEnterOwnClockQ`).
-                    engine._linkTempoAdoptedQ = bpm
-                    engine._engineTempoQ = bpm
+                    // A452 (mandato A452, B.3 e B.4) — i due specchi del tempo, che fino ad A452 si scrivevano qui, PRIMA
+                    // della chiamata al DSP, passano subito dopo la chiamata che li decide e si scrivono solo se il DSP
+                    // ha accettato; così `currentBPM`. Fra il posto di prima e la chiamata nessuno li leggeva. Senza
+                    // handle si scrivono come prima (B.6). La chiamata al sequencer resta, col suo esito scartato.
+                    var tempoAccepted = true
                     if let h = engine.metronomeHandle {
-                        metronome_setBPM(h, bpm)
+                        tempoAccepted = metronome_setBPM(h, bpm)
+                        engine.noteEngineOutcomeQ(.tempo, value: bpm, accepted: tempoAccepted, road: "init(link_engine_set_tempo_callback)")
+                    }
+                    if tempoAccepted {
+                        engine._linkTempoAdoptedQ = bpm
+                        engine._engineTempoQ = bpm
                     }
                     if let mh = engine.midiEngineHandle {
-                        midi_engine_set_bpm(mh, bpm)
+                        _ = midi_engine_set_bpm(mh, bpm)
                     }
-                    DispatchQueue.main.async { engine.currentBPM = bpm }
+                    if tempoAccepted {
+                        DispatchQueue.main.async { engine.currentBPM = bpm }
+                    }
                 }
             }, Unmanaged.passUnretained(self).toOpaque())
 
@@ -1926,11 +1972,15 @@ class AudioEngine: ObservableObject {
                 }
             }
             if let h = self.metronomeHandle {
-                metronome_reset_for_start(h, 0.0)
-                // A421 — la copia dell'origine del DSP (U9).
-                self._dspOriginBeatQ = 0
-                // A425 (P1) — un'origine sola: lo scatto di una ripresa dopo questo ingresso conta dall'origine del DSP.
-                self._startAbsoluteBeat = self._dspOriginBeatQ
+                // A452 (B.3) — gli specchi dell'inizio solo se il DSP ha accettato il battito.
+                let startAccepted = metronome_reset_for_start(h, 0.0)
+                self.noteEngineOutcomeQ(.startBeat, value: 0.0, accepted: startAccepted, road: "armSharedJoin")
+                if startAccepted {
+                    // A421 — la copia dell'origine del DSP (U9).
+                    self._dspOriginBeatQ = 0
+                    // A425 (P1) — un'origine sola: lo scatto di una ripresa dopo questo ingresso conta dall'origine del DSP.
+                    self._startAbsoluteBeat = self._dspOriginBeatQ
+                }
             }
             // === Bug 2.b ramo X — SEED contatore sezione del Follower ===
             // Il Follower entra dopo il count-in del Director (≥1 bar).
@@ -2987,17 +3037,22 @@ class AudioEngine: ObservableObject {
                                                                 adoptedFromLink: adopted,
                                                                 sectionChangePending: _pendingBPMValue != nil)
         if let bpm = restore {
+            // A452 (B.3) — gli specchi del tempo solo se il DSP ha accettato; senza handle come prima (B.6).
+            var tempoAccepted = true
             if let h = metronomeHandle {
-                metronome_setBPM(h, bpm)
+                tempoAccepted = metronome_setBPM(h, bpm)
+                noteEngineOutcomeQ(.tempo, value: bpm, accepted: tempoAccepted, road: "followerEnterOwnClockQ")
             }
             if let mh = midiEngineHandle {
                 let preChangeBeatPos = midi_engine_get_beat_position(mh)
-                midi_engine_set_bpm(mh, bpm)
+                _ = midi_engine_set_bpm(mh, bpm)
                 midi_engine_set_beat_position(mh, preChangeBeatPos)
             }
-            _linkTempoAdoptedQ = nil
-            _engineTempoQ = bpm
-            DispatchQueue.main.async { [weak self] in self?.currentBPM = bpm }
+            if tempoAccepted {
+                _linkTempoAdoptedQ = nil
+                _engineTempoQ = bpm
+                DispatchQueue.main.async { [weak self] in self?.currentBPM = bpm }
+            }
         }
         // La linea propria si àncora al primo buffer del tratto (`ownClockPinQ`).
         _ownTimelineQ = nil
@@ -3541,23 +3596,30 @@ class AudioEngine: ObservableObject {
         _pendingNextSwingRatio = nil
         _sectionEndPending = false
         _pendingEndClosure = nil
-        metronome_setBPM(h, arrival.bpm)
-        metronome_setBeatsPerBar(h, bpb)
+        // A452 (B.3) — gli specchi del tempo e del metro seguono ognuno l'esito della sua chiamata. Questa strada
+        // gira dentro il cammino di ogni buffer (dal punto R): nessuna riga di registro e nessuna lettura della
+        // memoria dei rifiuti (B.9).
+        let tempoAccepted = metronome_setBPM(h, arrival.bpm)
+        let meterAccepted = metronome_setBeatsPerBar(h, bpb)
         let dspPattern: [UInt8] = arrival.accentPattern.map { $0 == 2 ? UInt8(1) : UInt8(0) }
         dspPattern.withUnsafeBufferPointer { ptr in
             metronome_setAccentPattern(h, ptr.baseAddress, UInt32(dspPattern.count))
         }
         metronome_setSubdivision(h, arrival.subdivisionMultiplier, arrival.swingRatio)
-        _audioBPM = arrival.bpm
-        _engineTempoQ = arrival.bpm
-        _linkTempoAdoptedQ = nil
+        if tempoAccepted {
+            _audioBPM = arrival.bpm
+            _engineTempoQ = arrival.bpm
+            _linkTempoAdoptedQ = nil
+        }
         _ownTimelineQ = nil
-        _beatsPerBarQ = bpb
-        if let lh = linkEngineHandle {
-            link_engine_set_quantum(lh, Double(bpb))
+        if meterAccepted {
+            _beatsPerBarQ = bpb
+            if let lh = linkEngineHandle {
+                link_engine_set_quantum(lh, Double(bpb))
+            }
         }
         let preChangeBeatPos = midi_engine_get_beat_position(mh)
-        midi_engine_set_bpm(mh, arrival.bpm)
+        _ = midi_engine_set_bpm(mh, arrival.bpm)
         midi_engine_set_beat_position(mh, preChangeBeatPos)
         let totalBeats = arrival.repetitions > 0 ? arrival.repetitions * Int(bpb) : 0
         _sectionTotalBeats = totalBeats
@@ -3580,11 +3642,17 @@ class AudioEngine: ObservableObject {
         let repetitions = arrival.repetitions
         let bpm = arrival.bpm
         DispatchQueue.main.async {
-            self._suppressBeatsPerBarDidSet = true
-            self.beatsPerBar = bpb
+            // A452 (B.3) — il segno solo insieme alla scrittura che sopprime, e tutti e due solo col metro accettato;
+            // `currentBPM` solo col tempo accettato.
+            if meterAccepted {
+                self._suppressBeatsPerBarDidSet = true
+                self.beatsPerBar = bpb
+            }
             self.currentAccentPattern = pattern
             self.currentSectionRepetitions = repetitions
-            self.currentBPM = bpm
+            if tempoAccepted {
+                self.currentBPM = bpm
+            }
         }
         return true
     }
@@ -4999,19 +5067,27 @@ class AudioEngine: ObservableObject {
         _pendingNextSwingRatio = nil
         _sectionEndPending = false
         _pendingEndClosure = nil
-        metronome_setBPM(h, arrival.bpm)
-        metronome_setBeatsPerBar(h, bpb)
+        // A452 (B.3) — gli specchi del tempo e del metro seguono ognuno l'esito della sua chiamata; al primo rifiuto
+        // di un valore, la riga (B.9: questa strada è fuori dal cammino di ogni buffer).
+        let tempoAccepted = metronome_setBPM(h, arrival.bpm)
+        let meterAccepted = metronome_setBeatsPerBar(h, bpb)
         let dspPattern: [UInt8] = arrival.accentPattern.map { $0 == 2 ? UInt8(1) : UInt8(0) }
         dspPattern.withUnsafeBufferPointer { ptr in
             metronome_setAccentPattern(h, ptr.baseAddress, UInt32(dspPattern.count))
         }
         metronome_setSubdivision(h, arrival.subdivisionMultiplier, arrival.swingRatio)
-        _audioBPM = arrival.bpm
-        _engineTempoQ = arrival.bpm
-        _linkTempoAdoptedQ = nil
+        noteEngineOutcomeQ(.tempo, value: arrival.bpm, accepted: tempoAccepted, road: "fireDirectorRejoinQ")
+        noteEngineOutcomeQ(.meter, value: Double(bpb), accepted: meterAccepted, road: "fireDirectorRejoinQ")
+        if tempoAccepted {
+            _audioBPM = arrival.bpm
+            _engineTempoQ = arrival.bpm
+            _linkTempoAdoptedQ = nil
+        }
         _ownTimelineQ = nil
-        _beatsPerBarQ = bpb
-        link_engine_set_quantum(lh, target.quantum)
+        if meterAccepted {
+            _beatsPerBarQ = bpb
+            link_engine_set_quantum(lh, target.quantum)
+        }
         let totalBeats = arrival.repetitions > 0 ? arrival.repetitions * Int(bpb) : 0
         let seed = (target.bar - 1) * Int(bpb)
         _sectionTotalBeats = totalBeats
@@ -5043,17 +5119,24 @@ class AudioEngine: ObservableObject {
         // sposta indietro la sola linea a campioni e lascia l'«uno» come battito pendente; il MIDI parte dallo stesso
         // seme. Senza scorta, metronomo e MIDI partono dall'«uno» come prima.
         let startBeat = unoBeat
-        metronome_reset_for_start(h, startBeat)
-        // A421 — la copia dell'origine del DSP (U9): l'«uno» del rientro.
-        _dspOriginBeatQ = startBeat
+        // A452 (B.3) — gli specchi dell'inizio (`_dspOriginBeatQ` qui, `_startAbsoluteBeat` poco sotto) solo se il DSP
+        // ha accettato il battito. Le chiamate dopo (la scorta, il sequencer) restano tutte, coi valori di prima.
+        let startAccepted = metronome_reset_for_start(h, startBeat)
+        noteEngineOutcomeQ(.startBeat, value: startBeat, accepted: startAccepted, road: "fireDirectorRejoinQ")
+        if startAccepted {
+            // A421 — la copia dell'origine del DSP (U9): l'«uno» del rientro.
+            _dspOriginBeatQ = startBeat
+        }
         let seedBeat = leadIn?.seedBeat ?? startBeat
         if leadIn != nil {
             metronome_set_beat_position_time_only(h, seedBeat)
         }
-        midi_engine_set_bpm(mh, arrival.bpm)
+        _ = midi_engine_set_bpm(mh, arrival.bpm)
         midi_engine_sync_clock(mh, 0, mach_absolute_time(), sampleRate)
         midi_engine_set_beat_position(mh, seedBeat)
-        _startAbsoluteBeat = startBeat
+        if startAccepted {
+            _startAbsoluteBeat = startBeat
+        }
 
         // 5. Il primo buffer all'ora chiesta, poi i due di sempre; il runner e gli specchi su main.
         // A412 · SEGUITO 2 (2/2) — il primo buffer è il primo della scorta (muto); la scorta resta viva fino all'«uno»
@@ -5076,11 +5159,17 @@ class AudioEngine: ObservableObject {
             self.isWaitingForLinkDownbeat = false
             self.directorRunnerActionSubject.send(.rejoin(songIdx: songIdx, sectionIdx: sectionIdx))
             // Come il ramo SEAMLESS (passo h): il DSP ha già la misura, il `didSet` non la rimanda.
-            self._suppressBeatsPerBarDidSet = true
-            self.beatsPerBar = bpb
+            // A452 (B.3) — il segno solo insieme alla scrittura che sopprime, e tutti e due solo col metro accettato;
+            // `currentBPM` solo col tempo accettato.
+            if meterAccepted {
+                self._suppressBeatsPerBarDidSet = true
+                self.beatsPerBar = bpb
+            }
             self.currentAccentPattern = pattern
             self.currentSectionRepetitions = repetitions
-            self.currentBPM = bpm
+            if tempoAccepted {
+                self.currentBPM = bpm
+            }
         }
         // A420 — la catena del rientro comincia qui (il primo dei tre è il buffer ancorato): una generazione nuova prima del
         // primo (mandato A420, par. 2.2). Un richiamo della catena di prima arrivato fra l'avvio del motore e questo fuoco si
@@ -6739,16 +6828,24 @@ class AudioEngine: ObservableObject {
         _pendingNextSwingRatio = nil
         _sectionEndPending = false
         _pendingEndClosure = nil
-        metronome_setBPM(h, arrivalBPM)
-        metronome_setBeatsPerBar(h, bpb)
+        // A452 (B.3) — gli specchi del tempo e del metro seguono ognuno l'esito della sua chiamata; al primo rifiuto
+        // di un valore, la riga (B.9: questa strada è fuori dal cammino di ogni buffer).
+        let tempoAccepted = metronome_setBPM(h, arrivalBPM)
+        let meterAccepted = metronome_setBeatsPerBar(h, bpb)
         let dspPattern: [UInt8] = arrival.accentPattern.map { $0 == 2 ? UInt8(1) : UInt8(0) }
         dspPattern.withUnsafeBufferPointer { ptr in
             metronome_setAccentPattern(h, ptr.baseAddress, UInt32(dspPattern.count))
         }
         metronome_setSubdivision(h, arrival.subdivisionMultiplier, arrival.swingRatio)
-        _audioBPM = arrivalBPM
-        _engineTempoQ = arrivalBPM
-        _beatsPerBarQ = bpb
+        noteEngineOutcomeQ(.tempo, value: arrivalBPM, accepted: tempoAccepted, road: "fireSoloResumeQ")
+        noteEngineOutcomeQ(.meter, value: Double(bpb), accepted: meterAccepted, road: "fireSoloResumeQ")
+        if tempoAccepted {
+            _audioBPM = arrivalBPM
+            _engineTempoQ = arrivalBPM
+        }
+        if meterAccepted {
+            _beatsPerBarQ = bpb
+        }
         let totalBeats = arrival.repetitions > 0 ? arrival.repetitions * Int(bpb) : 0
         let seed = (target.aim.bar - 1) * Int(bpb)
         _sectionTotalBeats = totalBeats
@@ -6773,16 +6870,23 @@ class AudioEngine: ObservableObject {
             _pendingNextSwingRatio = following.swingRatio
         }
         // 6. Il DSP e il MIDI all'«uno» (l'origine dei click), con la scorta davanti.
-        metronome_reset_for_start(h, unoBeat)
-        _dspOriginBeatQ = unoBeat
+        // A452 (B.3) — gli specchi dell'inizio (`_dspOriginBeatQ` qui, `_startAbsoluteBeat` poco sotto) solo se il DSP
+        // ha accettato il battito. Le chiamate dopo (la scorta, il sequencer) restano tutte, coi valori di prima.
+        let startAccepted = metronome_reset_for_start(h, unoBeat)
+        noteEngineOutcomeQ(.startBeat, value: unoBeat, accepted: startAccepted, road: "fireSoloResumeQ")
+        if startAccepted {
+            _dspOriginBeatQ = unoBeat
+        }
         let seedBeat = leadIn?.seedBeat ?? unoBeat
         if leadIn != nil {
             metronome_set_beat_position_time_only(h, seedBeat)
         }
-        midi_engine_set_bpm(mh, arrivalBPM)
+        _ = midi_engine_set_bpm(mh, arrivalBPM)
         midi_engine_sync_clock(mh, 0, mach_absolute_time(), sampleRate)
         midi_engine_set_beat_position(mh, seedBeat)
-        _startAbsoluteBeat = unoBeat
+        if startAccepted {
+            _startAbsoluteBeat = unoBeat
+        }
         // 7. La catena: il primo buffer all'ora chiesta, la scorta, tre buffer. Nel Solo la correzione di fase non gira (il
         //    lucchetto la salta comunque): il contatore dei buffer senza correzione resta quello del rientro, innocuo.
         linkSyncSkipBuffers = DirectorRejoinDecision.uncorrectedFireBuffers
@@ -6800,11 +6904,17 @@ class AudioEngine: ObservableObject {
         DispatchQueue.main.async {
             self.isWaitingForLinkDownbeat = false
             self.directorRunnerActionSubject.send(.rejoin(songIdx: songIdx, sectionIdx: sectionIdx))
-            self._suppressBeatsPerBarDidSet = true
-            self.beatsPerBar = bpb
+            // A452 (B.3) — il segno solo insieme alla scrittura che sopprime, e tutti e due solo col metro accettato;
+            // `currentBPM` solo col tempo accettato.
+            if meterAccepted {
+                self._suppressBeatsPerBarDidSet = true
+                self.beatsPerBar = bpb
+            }
             self.currentAccentPattern = pattern
             self.currentSectionRepetitions = repetitions
-            self.currentBPM = arrivalBPM
+            if tempoAccepted {
+                self.currentBPM = arrivalBPM
+            }
         }
         openBufferChainQ()
         scheduleNextBuffer()
@@ -8659,11 +8769,15 @@ class AudioEngine: ObservableObject {
                             // anche lui la timeline su Link; da A411 dal Solo non esce niente verso
                             // Link: lucchetto qui sotto.)
                             if let h = self.metronomeHandle {
-                                metronome_reset_for_start(h, 0.0)
-                                // A421 — la copia dell'origine del DSP (U9).
-                                self._dspOriginBeatQ = 0
-                                // A425 (P1) — un'origine sola: lo scatto di una ripresa dopo questo Play conta dall'origine del DSP.
-                                self._startAbsoluteBeat = self._dspOriginBeatQ
+                                // A452 (B.3) — gli specchi dell'inizio solo se il DSP ha accettato il battito.
+                                let startAccepted = metronome_reset_for_start(h, 0.0)
+                                self.noteEngineOutcomeQ(.startBeat, value: 0.0, accepted: startAccepted, road: "start")
+                                if startAccepted {
+                                    // A421 — la copia dell'origine del DSP (U9).
+                                    self._dspOriginBeatQ = 0
+                                    // A425 (P1) — un'origine sola: lo scatto di una ripresa dopo questo Play conta dall'origine del DSP.
+                                    self._startAbsoluteBeat = self._dspOriginBeatQ
+                                }
                             }
                             self.linkSyncSkipBuffers = 3
                             if let lh = self.linkEngineHandle {
@@ -8873,12 +8987,19 @@ class AudioEngine: ObservableObject {
                 self._pendingBPMValue = nil
                 self._pendingBPMTargetTick = 0
             }
-            metronome_setBPM(h, bpm)
-            self._audioBPM = bpm
-            // A386 · B2c — il tempo in corso è di nuovo quello della propria canzone; una linea
-            // propria ancorata col tempo di prima non vale più.
-            self._linkTempoAdoptedQ = nil
-            self._engineTempoQ = bpm
+            // A452 (mandato A452, B.3 e B.4) — gli specchi del tempo (`_audioBPM`, `_linkTempoAdoptedQ`, `_engineTempoQ`,
+            // `currentBPM` in fondo) e il tempo mandato a Link (il blocco di `linkEngineHandle` più sotto) solo se il
+            // DSP ha accettato. Il resto com'era, anche dopo un rifiuto: l'annullo dell'armato qui sopra,
+            // `_ownTimelineQ = nil`, la ri-àncora del sequencer.
+            let tempoAccepted = metronome_setBPM(h, bpm)
+            self.noteEngineOutcomeQ(.tempo, value: bpm, accepted: tempoAccepted, road: "applyBPM")
+            if tempoAccepted {
+                self._audioBPM = bpm
+                // A386 · B2c — il tempo in corso è di nuovo quello della propria canzone; una linea
+                // propria ancorata col tempo di prima non vale più.
+                self._linkTempoAdoptedQ = nil
+                self._engineTempoQ = bpm
+            }
             self._ownTimelineQ = nil
             if let mh = self.midiEngineHandle {
                 // Strada E (Task D fix #2) — re-anchor MIDI engine beat position
@@ -8889,10 +9010,10 @@ class AudioEngine: ObservableObject {
                 // Leggi posizione PRIMA del cambio, applica setBPM (che salta),
                 // ri-ancora alla stessa posizione col nuovo BPM.
                 let preChangeBeatPos = midi_engine_get_beat_position(mh)
-                midi_engine_set_bpm(mh, bpm)
+                _ = midi_engine_set_bpm(mh, bpm)
                 midi_engine_set_beat_position(mh, preChangeBeatPos)
             }
-            if let lh = self.linkEngineHandle {
+            if tempoAccepted, let lh = self.linkEngineHandle {
                 // RIENTRO-P1 (e) — W1: vedi `setSectionBPM`.
                 // A411 · SOLO-INERTE — nel Solo il tempo non esce verso Link, né all'avvio di sezione né da
                 // `setBPM` (lucchetto, prima della regola del Follower).
@@ -8913,7 +9034,9 @@ class AudioEngine: ObservableObject {
                     link_engine_set_bpm(lh, bpm)
                 }
             }
-            DispatchQueue.main.async { self.currentBPM = bpm }
+            if tempoAccepted {
+                DispatchQueue.main.async { self.currentBPM = bpm }
+            }
         }
     }
 
@@ -9551,7 +9674,7 @@ class AudioEngine: ObservableObject {
     func scheduleBPMChange(_ newBPM: Double, atNextBeat: Bool = false) {
         guard let h = metronomeHandle else { return }
         audioQueue.async {
-            metronome_schedule_bpm_change(h, newBPM)
+            _ = metronome_schedule_bpm_change(h, newBPM)
             // === Step 3 (rev.2) — disabilita DIRECTOR-ASSERT durante transizione tempo ===
             // linkSyncSkipBuffers settato QUI (audioQueue.async, FIFO prima di
             // kickScheduling nel ramo avanza SetlistRunner) anzichè nel beat callback
@@ -10753,6 +10876,19 @@ class AudioEngine: ObservableObject {
         engine.outputNode.outputFormat(forBus: 0).sampleRate
     }
 
+    /// A452 (mandato A452, B.9) — L'ESITO DI UNA CHIAMATA AL DSP, PER LA RIGA «[Q-BEATS][DOMINIO]». Con un «accettato»
+    /// non fa niente. Con un rifiuto scrive la riga, ma solo al primo rifiuto di quel valore per quella grandezza (la
+    /// regola è in `EngineRefusalMemory`): la grandezza, il valore rifiutato e la strada, cioè la funzione di Swift
+    /// che ha chiamato il motore (per il richiamo del tempo di Link, che è una chiusura dentro `init`, il nome di
+    /// `init` con quello del richiamo). Il valore è scritto con 17 cifre, quante bastano a distinguere due double.
+    /// ⛔ Chiamare SOLO su audioQueue e MAI dal cammino di ogni buffer (`scheduleNextBuffer` e quello che chiama): lì
+    /// nessuna riga di registro e nessuna lettura della memoria.
+    private func noteEngineOutcomeQ(_ quantity: EngineRefusalMemory.Quantity, value: Double, accepted: Bool, road: String) {
+        guard _engineRefusalMemoryQ.note(quantity, value: value, accepted: accepted) else { return }
+        os_log("[Q-BEATS][DOMINIO] il motore ha rifiutato un valore fuori dominio - grandezza:%{public}@ valore:%{public}@ strada:%{public}@",
+               log: .default, type: .error, quantity.rawValue, String(format: "%.17g", value), road)
+    }
+
     /// LA FREQUENZA, UNA FONTE SOLA, A TUTTE LE COPIE. Legge la fonte (il nodo d'uscita, poi la sessione) e le copie,
     /// decide (`SampleRateDecision`) e, a motore fermo, riscrive nello stesso momento quelle diverse: la copia del motore
     /// (`sampleRate`: i formati dei nodi e dei buffer la seguono, il sequencer MIDI la riceve a ogni buffer), il DSP
@@ -10775,7 +10911,10 @@ class AudioEngine: ObservableObject {
             sampleRate = outcome.rate
         }
         if outcome.rewritesDSP, let mh = metronomeHandle {
-            metronome_set_sample_rate(mh, outcome.rate)
+            // A452 (B.7, B.9) — lo specchio della frequenza resta com'era (si scrive comunque): l'esito serve solo alla
+            // riga del primo rifiuto.
+            let rateAccepted = metronome_set_sample_rate(mh, outcome.rate)
+            noteEngineOutcomeQ(.sampleRate, value: outcome.rate, accepted: rateAccepted, road: "applySampleRateQ")
             _dspSampleRateQ = outcome.rate
         }
         if outcome.regeneratesClick {
@@ -11797,7 +11936,7 @@ class AudioEngine: ObservableObject {
                         // MIDI re-anchor (Strada E fix #2 invariato)
                         if let mh = self.midiEngineHandle {
                             let preChangeBeatPos = midi_engine_get_beat_position(mh)
-                            midi_engine_set_bpm(mh, pending)
+                            _ = midi_engine_set_bpm(mh, pending)
                             midi_engine_set_beat_position(mh, preChangeBeatPos)
                         }
 
@@ -11934,6 +12073,10 @@ class AudioEngine: ObservableObject {
                                 // non entra mai in drain mode.
                                 // _audioBPM assegnato presto per coerenza col bypass
                                 // DIRECTOR-ASSERT via linkSyncSkipBuffers (step f).
+                                // ⚠️ CORRETTO A452 (07/12/2026; mandato A452, B.4 e B.11): «_audioBPM assegnato presto» non
+                                // vale più. `_audioBPM` e `_beatsPerBarQ`, che si scrivevano qui sotto prima dell'armo del
+                                // DSP, si scrivono al passo (d), subito dopo la chiamata che li decide, e solo se il DSP ha
+                                // accettato l'armo. Fra qui e il passo (d) nessuno li legge, e il passo (f) viene dopo.
                                 self._sectionTotalBeats = pendingTotalBeats
                                 self._sectionBeatCounter = 0
                                 // A410 — la sezione della mappa che il motore conta passa alla dopo.
@@ -11941,8 +12084,6 @@ class AudioEngine: ObservableObject {
                                     self._songMapSectionQ += 1
                                 }
                                 self._onSectionEnd = pendingOnSectionEnd
-                                self._beatsPerBarQ = pendingBPB
-                                self._audioBPM = pendingBPM
 
 #if QB_DIAG_SPY
                                 // SPIA passiva: nuova sezione → ri-cattura il marker griglia
@@ -11958,19 +12099,31 @@ class AudioEngine: ObservableObject {
                                 let dspPattern: [UInt8] = pendingAccentPattern.map {
                                     $0 == 2 ? UInt8(1) : UInt8(0)
                                 }
-                                metronome_schedule_bpb_change(h, pendingBPB)
+                                // A452 (mandato A452, B.3 e B.4) — GLI SPECCHI DELLO SCAMBIO SEGUONO L'ESITO DELL'ARMO: il
+                                // metro (`_beatsPerBarQ`, il quanto al passo e, `beatsPerBar` al passo h) solo se il DSP ha
+                                // accettato il metro armato; il tempo (`_audioBPM`, e al passo g `_pendingBPMValue` col suo
+                                // tick, da cui dipende tutto il battere: sequencer, Link, schermo) solo se ha accettato il
+                                // tempo armato. Qui siamo nel cammino di ogni buffer: nessuna riga di registro, nessuna
+                                // lettura della memoria dei rifiuti (B.9).
+                                let meterArmed = metronome_schedule_bpb_change(h, pendingBPB)
+                                if meterArmed {
+                                    self._beatsPerBarQ = pendingBPB
+                                }
                                 dspPattern.withUnsafeBufferPointer { ptr in
                                     metronome_schedule_accent_pattern_change(
                                         h, ptr.baseAddress, UInt32(dspPattern.count))
                                 }
-                                metronome_schedule_bpm_change(h, pendingBPM)
+                                let tempoArmed = metronome_schedule_bpm_change(h, pendingBPM)
+                                if tempoArmed {
+                                    self._audioBPM = pendingBPM
+                                }
                                 // ATOM C — subdivision armata allo STESSO downbeat
                                 // di bpb/accent/bpm: la 1ª sub-nota della sezione
                                 // entrante è sample-accurate (chiude il lag W1).
                                 metronome_schedule_subdivision(h, pendingSubdivMult, pendingSwing)
 
                                 // (e) Arm Link — quantum aggiornato per il nuovo BPB.
-                                if let lh = self.linkEngineHandle {
+                                if meterArmed, let lh = self.linkEngineHandle {
                                     link_engine_set_quantum(lh, Double(pendingBPB))
                                 }
 
@@ -11986,8 +12139,10 @@ class AudioEngine: ObservableObject {
                                 // (dal blocco "if let pending = self._pendingBPMValue"
                                 // più sopra in questo stesso loop, alla prossima
                                 // invocazione di scheduleNextBuffer).
-                                self._pendingBPMValue = pendingBPM
-                                self._pendingBPMTargetTick = self.beatTickCounter + 1
+                                if tempoArmed {
+                                    self._pendingBPMValue = pendingBPM
+                                    self._pendingBPMTargetTick = self.beatTickCounter + 1
+                                }
 
                                 // (h) Dispatch @Published su main.
                                 // Invariante architetturale: in Studio non esistono
@@ -11997,8 +12152,11 @@ class AudioEngine: ObservableObject {
                                 // Nessun conflitto possibile.
                                 DispatchQueue.main.async { [weak self] in
                                     guard let self else { return }
-                                    self._suppressBeatsPerBarDidSet = true
-                                    self.beatsPerBar = pendingBPB
+                                    // A452 (B.3) — il segno solo insieme alla scrittura che sopprime, e solo col metro armato.
+                                    if meterArmed {
+                                        self._suppressBeatsPerBarDidSet = true
+                                        self.beatsPerBar = pendingBPB
+                                    }
                                     self.currentAccentPattern = pendingAccentPattern
                                     self.currentSectionRepetitions = pendingRepetitions
                                 }

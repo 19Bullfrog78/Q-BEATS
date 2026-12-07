@@ -27,31 +27,38 @@ constexpr uint64_t kExtraTurns = 4;
 
 }  // namespace
 
+// A452 (mandato A452, B.10) — il tempo e la frequenza di nascita si leggono da EngineDomain.h (kFallbackTempoBPM
+// e kFallbackSampleRateHz: 120 e 48000, gli stessi valori che fino ad A452 erano scritti qui a mano). Nessun cambio
+// di comportamento.
 MIDISequencer::MIDISequencer()
-    : _bpm(120.0)
-    , _sampleRate(48000.0)
+    : _bpm(engine_domain::kFallbackTempoBPM)
+    , _sampleRate(engine_domain::kFallbackSampleRateHz)
     , _samplesPerTick(0.0)
 {
     _recalculate();
 }
 
-void MIDISequencer::setBPM(double bpm) {
+// A452 (mandato A452, B.1) — i due setter rendono l'esito: true = accettato (hanno scritto come prima), false =
+// rifiutato (niente scritto, come prima).
+bool MIDISequencer::setBPM(double bpm) {
     // A445 (parte 2, par. 2.5) — il sequencer rifiuta un tempo fuori dal dominio del motore (EngineDomain.h:
     // 20…999 BPM, il tetto di Link) senza scrivere niente: _bpm, _sampleRate e _samplesPerTick restano com'erano.
     // Prima un tempo enorme o nullo portava _samplesPerTick a zero o fuori misura, e il ciclo dei clock di
     // processBuffer non finiva più: audioQueue restava bloccata e l'audio taceva (referto A440, par. 4 c, R5).
     // Solo due confronti di un double; con NaN sono falsi, quindi NaN è rifiutato.
-    if (!engine_domain::isTempoInDomain(bpm)) return;
+    if (!engine_domain::isTempoInDomain(bpm)) return false;
     _bpm = bpm;
     _recalculate();
+    return true;
 }
 
-void MIDISequencer::setSampleRate(double sampleRate) {
+bool MIDISequencer::setSampleRate(double sampleRate) {
     // A445 (parte 2, par. 2.5) — lo stesso per la frequenza (EngineDomain.h: 1000…1000000 Hz): una frequenza
     // fuori dominio non scrive niente.
-    if (!engine_domain::isSampleRateInDomain(sampleRate)) return;
+    if (!engine_domain::isSampleRateInDomain(sampleRate)) return false;
     _sampleRate = sampleRate;
     _recalculate();
+    return true;
 }
 
 void MIDISequencer::_recalculate() {

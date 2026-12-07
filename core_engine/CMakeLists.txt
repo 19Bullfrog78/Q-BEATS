@@ -115,6 +115,32 @@ add_executable(test_engine_domain_sequencer_testa
 )
 target_include_directories(test_engine_domain_sequencer_testa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
+# A452 — gli esiti del motore (mandato A452, B.1 e B.10): sei funzioni del DSP con una guardia del dominio (setBPM,
+# scheduleBPMChange, setSampleRate, setBeatsPerBar, scheduleBeatsPerBarChange, resetForStart: non le due di posizione) e i due
+# setter del sequencer rendono «accettato» o «rifiutato»; il sequencer nasce a 120 e 48000 come prima. Tre
+# eseguibili, uno per tema (il tempo e la frequenza del DSP; il metro e l'inizio del DSP; il sequencer): i banchi di
+# core_engine si fermano al primo assert, e cosi' una rottura cade nel suo eseguibile. Il gemello dei due banchi
+# del DSP sta in tests/engine_esiti_gemello.h.
+add_executable(test_engine_esiti_dsp_tempo
+    tests/test_engine_esiti_dsp_tempo.cpp
+    MetronomeDSP.cpp
+    beat_tracker/TempoMap.cpp
+)
+target_include_directories(test_engine_esiti_dsp_tempo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_esiti_dsp_metro
+    tests/test_engine_esiti_dsp_metro.cpp
+    MetronomeDSP.cpp
+    beat_tracker/TempoMap.cpp
+)
+target_include_directories(test_engine_esiti_dsp_metro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_engine_esiti_sequencer
+    tests/test_engine_esiti_sequencer.cpp
+    MIDISequencer.cpp
+)
+target_include_directories(test_engine_esiti_sequencer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
 enable_testing()
 add_test(NAME metronome_dsp_tests COMMAND metronome_dsp_tests)
 add_test(NAME test_midi_sequencer COMMAND test_midi_sequencer)
@@ -147,4 +173,15 @@ set_tests_properties(
     test_engine_domain_mappa
     test_engine_domain_sequencer
     test_engine_domain_sequencer_testa
+    PROPERTIES TIMEOUT 120)
+
+# A452 — i tre banchi degli esiti del motore, con lo stesso tempo massimo dei banchi di A445 qui sopra (la
+# proprieta' TIMEOUT di un test di CTest: https://cmake.org/cmake/help/latest/prop_test/TIMEOUT.html).
+add_test(NAME test_engine_esiti_dsp_tempo COMMAND test_engine_esiti_dsp_tempo)
+add_test(NAME test_engine_esiti_dsp_metro COMMAND test_engine_esiti_dsp_metro)
+add_test(NAME test_engine_esiti_sequencer COMMAND test_engine_esiti_sequencer)
+set_tests_properties(
+    test_engine_esiti_dsp_tempo
+    test_engine_esiti_dsp_metro
+    test_engine_esiti_sequencer
     PROPERTIES TIMEOUT 120)

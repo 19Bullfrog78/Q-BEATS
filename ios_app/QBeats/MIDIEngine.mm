@@ -285,9 +285,16 @@ void midi_engine_sync_clock(void* handle,
     if (!engine) return;
     engine->lastSamplePosition = currentSamplePosition;
     engine->lastMachTime = machTimeAtBufferStart;
+    // A452 (mandato A452, B.2) — la copia della frequenza si scrive solo se il sequencer ha accettato il valore.
+    // Prima si scriveva comunque, e prima della chiamata: dopo un rifiuto (frequenza fuori dal dominio del
+    // motore) la copia aveva gia' il valore rifiutato, il confronto qui sotto dava «uguale» e il sequencer non
+    // veniva piu' richiamato. Ora dopo un rifiuto la copia resta quella di prima: la chiamata dopo trova ancora
+    // «diversa» e riprova. Dentro il dominio non cambia niente: stessa chiamata al sequencer, stessa copia.
+    // Nessuna riga di registro, nessuna allocazione: questa funzione gira a ogni buffer.
     if (engine->sampleRate != sampleRate) {
-        engine->sampleRate = sampleRate;
-        engine->sequencer.setSampleRate(sampleRate);
+        if (engine->sequencer.setSampleRate(sampleRate)) {
+            engine->sampleRate = sampleRate;
+        }
     }
 }
 
@@ -339,10 +346,12 @@ void midi_engine_set_receive_callback(void* handle,
     engine->receiveUserData = userData;
 }
 
-void midi_engine_set_bpm(void* handle, double bpm) {
-    if (!handle) return;
+// A452 (mandato A452, B.1) — rende l'esito del sequencer; col puntatore nullo il sequencer non viene chiamato e
+// l'esito e' false.
+bool midi_engine_set_bpm(void* handle, double bpm) {
+    if (!handle) return false;
     MIDIEngine* engine = (MIDIEngine*)handle;
-    engine->sequencer.setBPM(bpm);
+    return engine->sequencer.setBPM(bpm);
 }
 
 void midi_engine_set_pattern(void* handle, const MIDIEvent* events, uint32_t count, uint32_t lengthTicks) {

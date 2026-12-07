@@ -42,7 +42,11 @@ MetronomeDSP::MetronomeDSP(double sampleRate, double bpm)
     _pendingPattern[0] = 1;
 }
 
-void MetronomeDSP::setBPM(double bpm) {
+// A452 (mandato A452, B.1) — rende l'esito: true = accettato (ha scritto come prima), false = rifiutato (nessun
+// campo scritto, come prima). Vale per sei delle funzioni con una guardia del dominio: questa, setSampleRate,
+// scheduleBPMChange, scheduleBeatsPerBarChange, setBeatsPerBar e resetForStart (MetronomeDSP.h, accanto a setBPM).
+// Le due di posizione (setBeatPosition, setBeatPositionTimeOnly) restano senza esito; setTempoMap lo rendeva già.
+bool MetronomeDSP::setBPM(double bpm) {
     // A432 (parte 2b) — il DSP rifiuta un tempo fuori dominio (VERIFICA_REFEREE_A432_PARTE2A_OPUS, par. 3.3).
     // Il dominio è un numero finito maggiore di zero. Con 0, un negativo, NaN o infinito la chiamata esce
     // senza scrivere nessun campo, come setBeatPositionTimeOnly coi battiti fuori dominio: prima la riga in
@@ -55,7 +59,7 @@ void MetronomeDSP::setBPM(double bpm) {
     // Follower segue il tempo di Link anche oltre il 500 delle canzoni). Un tempo finito ma sotto 20 o sopra 999
     // prima passava (BUGS, TD-valori-finiti-enormi-passano-le-guardie-del-dsp): ora è rifiutato come lo zero, i
     // negativi, NaN e gli infiniti, senza scrivere nessun campo. Real-time: due confronti di un double.
-    if (!engine_domain::isTempoInDomain(bpm)) return;
+    if (!engine_domain::isTempoInDomain(bpm)) return false;
     // FIX-B hardening — il path IMMEDIATO (tempo-callback Link sul Follower,
     // AudioEngine:432) cambiava l'unità di misura del tempo senza ri-scalare
     // il mark pendente: la prima correzione successiva leggeva la distanza
@@ -83,18 +87,20 @@ void MetronomeDSP::setBPM(double bpm) {
         }
     }
     _bpm = bpm;
+    return true;
 }
 
-void MetronomeDSP::setSampleRate(double sr) {
+bool MetronomeDSP::setSampleRate(double sr) {
     // A445 (parte 2, par. 2.2) — il DSP rifiuta una frequenza fuori dal dominio del motore (EngineDomain.h:
     // 1000…1000000 Hz) senza scrivere niente: prima qui non c'era nessuna guardia, e con una frequenza nulla,
     // negativa o non finita la durata del battito non era più un numero di campioni (referto A440, par. 8 d).
     // Real-time: due confronti di un double; con NaN sono falsi, quindi NaN è rifiutato.
-    if (!engine_domain::isSampleRateInDomain(sr)) return;
+    if (!engine_domain::isSampleRateInDomain(sr)) return false;
     _sampleRate = sr;
+    return true;
 }
 
-void MetronomeDSP::scheduleBPMChange(double newBPM) {
+bool MetronomeDSP::scheduleBPMChange(double newBPM) {
     // A432 (parte 2b) — lo stesso dominio di setBPM (un numero finito maggiore di zero): un tempo armato fuori
     // dominio diventerebbe _bpm al primo battito con etichetta 0 (lo scambio in processBuffer), e da lì i
     // battiti non uscirebbero più. La chiamata rifiutata non scrive né il valore né il segno: un tempo sano
@@ -103,9 +109,10 @@ void MetronomeDSP::scheduleBPMChange(double newBPM) {
     // di zero)» e «una classificazione e un confronto» non valgono più: il dominio è lo stesso di setBPM oggi,
     // 20…999 BPM (EngineDomain.h). Resta vero il resto: la chiamata rifiutata non scrive né il valore né il
     // segno, e un tempo sano armato prima resta armato. Real-time: due confronti di un double.
-    if (!engine_domain::isTempoInDomain(newBPM)) return;
+    if (!engine_domain::isTempoInDomain(newBPM)) return false;
     _pendingBPM = newBPM;
     _bpmChangeDirty.store(true, std::memory_order_release);
+    return true;
 }
 
 void MetronomeDSP::cancelPendingBPM() {
@@ -175,15 +182,16 @@ void MetronomeDSP::clearTempoMap() {
 // Pattern parallelo a scheduleBPMChange. Il valore _pendingBeatsPerBar
 // viene applicato a _beatsPerBar nell'exchange di processBuffer quando
 // _currentBeatInBar == 0 (sample-accurate, race-free).
-void MetronomeDSP::scheduleBeatsPerBarChange(uint32_t bpb) {
+bool MetronomeDSP::scheduleBeatsPerBarChange(uint32_t bpb) {
     // A445 (parte 2, par. 2.2) — il DSP rifiuta un metro fuori dal dominio del motore (EngineDomain.h: 1…16
     // battiti) senza scrivere né il valore né il segno: un metro sano armato prima resta armato. Prima qui non
     // c'era nessuna guardia: un metro 0 armato diventava _beatsPerBar al primo «uno» e il battito dopo faceva
     // il resto per zero; un metro sopra 16 portava la lettura degli accenti fuori dal vettore (referto A440,
     // par. 8 e). Real-time: due confronti di un intero.
-    if (!engine_domain::isBeatsPerBarInDomain(bpb)) return;
+    if (!engine_domain::isBeatsPerBarInDomain(bpb)) return false;
     _pendingBeatsPerBar = bpb;
     _bpbChangeDirty.store(true, std::memory_order_release);
+    return true;
 }
 
 // Strada A — Cancella cambio BPB schedulato non ancora scattato.
@@ -254,7 +262,7 @@ void MetronomeDSP::setMuted(bool muted) {
     _volumeDirty.store(true, std::memory_order_release);
 }
 
-void MetronomeDSP::setBeatsPerBar(uint32_t beatsPerBar) {
+bool MetronomeDSP::setBeatsPerBar(uint32_t beatsPerBar) {
     // A445 (parte 2, par. 2.2) — la guardia PRIMA di ogni scrittura: con un metro fuori dal dominio del motore
     // (EngineDomain.h: 1…16 battiti) la chiamata esce senza scrivere nessun campo, quindi anche la posizione
     // nella battuta (_currentBeatInBar) e il motivo degli accenti restano com'erano. Prima il metro e la
@@ -262,13 +270,14 @@ void MetronomeDSP::setBeatsPerBar(uint32_t beatsPerBar) {
     // dopo faceva il resto per zero, con 17 o più la lettura degli accenti usciva dal vettore (referto A440,
     // par. 8 e). Dentro il dominio le scritture sono quelle di prima, nello stesso ordine (la condizione sul
     // motivo, ora sempre vera, non c'è più). Real-time: due confronti di un intero.
-    if (!engine_domain::isBeatsPerBarInDomain(beatsPerBar)) return;
+    if (!engine_domain::isBeatsPerBarInDomain(beatsPerBar)) return false;
     _beatsPerBar      = beatsPerBar;
     _currentBeatInBar = 0;
     std::memset(_pendingPattern, 0, beatsPerBar);
     _pendingPattern[0]    = 1;
     _pendingPatternLength = (uint8_t)beatsPerBar;
     _patternDirty.store(true, std::memory_order_release);
+    return true;
 }
 
 void MetronomeDSP::setSubdivision(uint8_t multiplier, double swingRatio) {
@@ -305,7 +314,7 @@ void MetronomeDSP::setAbsolutePositionForTesting(uint64_t pos) {
     _pendingBeatIdx         = (int64_t)nextBeatIdx;   // A432 — qui l'origine è 0: l'indice è assoluto
 }
 
-void MetronomeDSP::resetForStart(double startBeat) {
+bool MetronomeDSP::resetForStart(double startBeat) {
     // A432 (parte 2b) — il DSP rifiuta un battito fuori dominio (VERIFICA_REFEREE_A432_PARTE2A_OPUS, par. 3.3).
     // Il dominio è un numero finito maggiore o uguale a zero. Con un negativo, NaN o infinito la chiamata esce
     // senza scrivere nessun campo: prima il cursore nasceva dalla conversione di un double negativo o non
@@ -316,7 +325,7 @@ void MetronomeDSP::resetForStart(double startBeat) {
     // non valgono più: il dominio di A432 ha in più un tetto, 0…1e11 (EngineDomain.h). Un battito finito ma
     // enorme prima passava e la conversione del cursore qui sotto usciva dal campo dell'intero (non definita):
     // ora è rifiutato come i negativi, NaN e gli infiniti. Real-time: due confronti di un double.
-    if (!engine_domain::isDspBeatInDomain(startBeat)) return;
+    if (!engine_domain::isDspBeatInDomain(startBeat)) return false;
     // Fresh play: fissa la phase origin e azzera il contatore di battuta.
     // Primo click al sample corrispondente a _startAbsoluteBeat (downbeat).
     _startAbsoluteBeat      = startBeat;
@@ -342,6 +351,7 @@ void MetronomeDSP::resetForStart(double startBeat) {
     } else {
         _exactNextSubdivSample = std::numeric_limits<double>::max();
     }
+    return true;
 }
 
 void MetronomeDSP::setBeatPosition(double beatPosition) {
@@ -415,6 +425,14 @@ void MetronomeDSP::setBeatPositionTimeOnly(double beatPosition) {
     // click a sample 0. Hazard PRE-esistente e identico col vecchio ceil:
     // chiuso alla fonte. Nessuna correzione persa: il gate L2 richiama a
     // ogni buffer finché il beat non è ≥ 0.
+    // ⚠️ COMPLETATO A452 (07/12/2026; mandato A452, B.11; VERIFICA_REFEREE_A451, par. 4, punto 13). La frase qui
+    // sopra, «il gate L2 richiama a ogni buffer finché il beat non è ≥ 0», è vera, ma solo per una ragione che
+    // sta fuori da questo file: la correzione rifiutata si ripete al buffer dopo perché il battito che Swift legge
+    // dal sequencer sotto lo zero virtuale vale 0 (MIDISequencer::getBeatPosition, «if (virtSample < 0) virtSample
+    // = 0»), quindi la fase locale resta ferma, lo scarto da Link resta sopra la soglia e la correzione riparte.
+    // Se un giorno il sequencer rifiutasse i battiti negativi o li leggesse com'è scritto, questa ripetizione non
+    // sarebbe più garantita. E nella scorta del rientro passa una correzione sola: lì una prima correzione
+    // rifiutata non si ripete (referto A451, par. 2 c, punti 2 e 9). Questa funzione resta senza esito (B.1).
     // A432 (parte 2b) — la guardia prende lo stesso dominio delle altre (VERIFICA_REFEREE_A432_PARTE2A_OPUS,
     // par. 3.7): un numero finito maggiore o uguale a zero. «beatPosition < 0.0» lasciava passare NaN e
     // +infinito, che arrivavano al cast qui sotto e all'identità del battito in attesa. I battiti negativi di
