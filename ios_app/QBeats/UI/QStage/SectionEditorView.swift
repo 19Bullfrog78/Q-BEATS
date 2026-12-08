@@ -2,10 +2,19 @@ import SwiftUI
 
 /// Q-Stage › Songs › Editor Sezione (prima fetta).
 /// Edita una Binding<SongSection>: il commit reale è il SAVE della Song (un solo punto di salvataggio).
+/// ⚠️ CORRETTO A454 (08/12/2026; mandato A454, par. 2.2 c, d, e e 2.8). Qui sopra «il commit reale è il SAVE della Song
+/// (un solo punto di salvataggio)» non vale piu': tornando con «‹ SONG» o con «DONE», per ogni altra uscita e quando la
+/// scena lascia .active, la sessione dell'editor (`SongEditorSession`, UI/QStage/SongEditorView.swift) salva da sola,
+/// dal cancello e solo se c'e' qualcosa da salvare.
 /// Accenti in v1 = SOLA LETTURA (rispecchiano il display Live; encoding accenti deferito al cluster-ratifica).
 struct SectionEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var section: SongSection
+    /// A454 — la sessione dell'editor della canzone: i punti di salvataggio e il campo BPM alla scena.
+    let session: SongEditorSession
+    /// A454 (par. 2.2 c, e) — SECTION e' gia' uscito con «‹ SONG» o «DONE».
+    @State private var exitHandled = false
     // Campo BPM digitabile: bozza testuale + focus. Il commit (parse + validazione) avviene
     // a fine digitazione (Done / perdita focus), MAI per-keystroke → si scrive libero.
     @State private var bpmText: String
@@ -23,8 +32,9 @@ struct SectionEditorView: View {
     // dell'ammissibile (20...500, Mauro 27/11) da un posto solo, Models/SectionAdmissibility.swift, che leggono anche
     // l'import, il negozio e le schermate. I passi stanno in Models/SectionEditorSteps.swift (per il banco).
 
-    init(section: Binding<SongSection>) {
+    init(section: Binding<SongSection>, session: SongEditorSession) {
         self._section = section
+        self.session = session
         let shown = SectionEditorView.bpmText(section.wrappedValue.bpm)
         self._bpmText = State(initialValue: shown)
         self._bpmShownText = State(initialValue: shown)
@@ -54,10 +64,10 @@ struct SectionEditorView: View {
                 QStageTheme.bg.ignoresSafeArea()
                 VStack(spacing: 0) {
                     QStageNavBar(backTitle: "SONG",
-                                 onBack: { commitBPM(); dismiss() },
+                                 onBack: { leave(at: .sezioneSong) },
                                  crumb: "SECTION",
                                  trailingTitle: "DONE",
-                                 trailingAction: { commitBPM(); dismiss() },
+                                 trailingAction: { leave(at: .sezioneDone) },
                                  sf: sf)
                     List {
                         nameTempo(sf)
@@ -76,6 +86,33 @@ struct SectionEditorView: View {
         // (https://developer.apple.com/documentation/swiftui/view/toolbar(_:for:)).
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
+        // A454 (par. 2.2 d) — la scena, letta anche qui (la vista a schermo): la sessione salva una volta sola per
+        // uscita, e prima chiama il campo BPM registrato qui sotto.
+        .onChange(of: scenePhase) { phase in
+            session.sceneChanged(phase)
+        }
+        .onAppear {
+            session.registerSectionField(id: section.id) { commitBPM() }
+        }
+        // A454 (par. 2.2 e) — un'uscita da SECTION che non e' «‹ SONG» ne' «DONE» (per esempio il gesto di scorrere
+        // indietro, se c'e'): il campo BPM con la regola di `commitBPM`, poi il salvataggio, come «‹ SONG». Se la canzone
+        // non e' piu' nella libreria e' la pila di A448: niente.
+        .onDisappear {
+            session.unregisterSectionField(id: section.id)
+            guard !exitHandled else { return }
+            exitHandled = true
+            commitBPM()
+            session.otherExit(at: .altraUscitaSezione)
+        }
+    }
+
+    /// A454 (par. 2.2 c) — il ritorno con «‹ SONG» o «DONE»: il campo BPM (`commitBPM`), poi il salvataggio; si resta
+    /// in EDIT SONG, e un rifiuto lo dice l'avviso.
+    private func leave(at point: EditorSavePoint) {
+        exitHandled = true
+        commitBPM()
+        session.saveInBackground(at: point)
+        dismiss()
     }
 
     private func nameTempo(_ sf: CGFloat) -> some View {

@@ -350,9 +350,17 @@ final class QBeatsStore: ObservableObject {
             os_log("[Q-BEATS][STORE] salvataggio fallito file:%{public}@ errore:%{public}@ originale:%{public}@ temporaneo:%{public}@",
                    log: .default, type: .error,
                    failure.file, failure.error, failure.originalLocation ?? "-", failure.temporaryLeft ?? "-")
-        case .saved(let files, let songs, let setlists, let backtracks):
-            os_log("[Q-BEATS][STORE] salvataggio ok file:%d canzoni:%d scalette:%d basi:%d",
-                   log: .default, type: .default, files, songs, setlists, backtracks)
+        case .writeFailed(let failure, let writeDuration):
+            // A454 (par. 2.4) — il salvataggio fallito dentro `writeAll`: la riga di prima, con la durata della scrittura.
+            os_log("[Q-BEATS][STORE] salvataggio fallito file:%{public}@ errore:%{public}@ originale:%{public}@ temporaneo:%{public}@ durata-ms:%{public}@",
+                   log: .default, type: .error,
+                   failure.file, failure.error, failure.originalLocation ?? "-", failure.temporaryLeft ?? "-",
+                   CatalogWriteTiming.millisecondsText(writeDuration))
+        case .saved(let files, let songs, let setlists, let backtracks, let writeDuration):
+            // A454 (par. 2.4) — con la durata della scrittura, da `writeAll` (`CatalogWriteTiming`).
+            os_log("[Q-BEATS][STORE] salvataggio ok file:%d canzoni:%d scalette:%d basi:%d durata-ms:%{public}@",
+                   log: .default, type: .default, files, songs, setlists, backtracks,
+                   CatalogWriteTiming.millisecondsText(writeDuration))
         case .testDataLoaded(let songs, let setlists):
             os_log("[Q-BEATS][STORE] dati di prova in memoria canzoni:%d scalette:%d",
                    log: .default, type: .default, songs, setlists)

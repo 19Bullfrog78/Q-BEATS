@@ -46,7 +46,16 @@ struct HomeRootView: View {
         .fullScreenCover(isPresented: $showDebug, onDismiss: { audioEngine.stop() }) {
             ZStack(alignment: .topTrailing) {
                 ContentView()
-                Button("✕  HOME") { showDebug = false }
+                // A454 (mandato A454, par. 2.7; BUGS, `TD-x-home-del-debug-difficile-da-toccare-sull-ipad`) — l'area di
+                // tocco e' di almeno 44 x 44 punti (Human Interface Guidelines, Accessibility, «Minimum control size»,
+                // iOS e iPadOS 44x44 pt: https://developer.apple.com/design/human-interface-guidelines/accessibility).
+                // La scritta, il carattere, il colore e il posto restano: la scritta sta in alto a destra dell'area,
+                // che si allarga solo verso il basso, lontano dai tasti della barra di ContentView qui sopra.
+                Button { showDebug = false } label: {
+                    Text("✕  HOME")
+                        .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
+                        .contentShape(Rectangle())
+                }
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundColor(.white.opacity(0.40))
                     .padding(.top, 60)

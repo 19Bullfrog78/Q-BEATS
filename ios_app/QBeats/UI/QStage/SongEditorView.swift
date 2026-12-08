@@ -1,17 +1,31 @@
 import SwiftUI
+import UIKit
+import os
+
+private let songEditorLogger = Logger(subsystem: "com.bullfrog.qbeats", category: "SongEditorView")
 
 /// Q-Stage › Songs › Editor Canzone (F2.5, prima fetta).
 /// Edita una COPIA (draft); commit unico su SAVE via updateSong (un solo punto di salvataggio).
+/// ⚠️ CORRETTO A454 (08/12/2026; mandato A454, par. 2.2 e 2.8; LIBRO, riga 2026-11-27, punto (3)). Qui sopra «commit
+/// unico su SAVE» e «un solo punto di salvataggio» non valgono piu': l'editor salva da solo, sempre dal cancello
+/// (`updateSong`) e solo se la copia e' diversa dalla canzone nella libreria (`EditorSaveRule`), con la freccia, con
+/// SAVE, al ritorno dalla sezione, quando la scena lascia .active e per ogni altra uscita. La copia sta in
+/// `SongEditorSession`, qui sotto.
 /// Modello INVARIATO — nessun campo nuovo.
 struct SongEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var store = QBeatsStore.shared
-    @State private var draft: Song
+    // A454 — la copia e i punti di salvataggio stanno nella sessione (un oggetto: chi la legge legge la copia di adesso).
+    @StateObject private var session: SongEditorSession
     @State private var editMode: EditMode = .inactive
     @State private var pushNewSection = false
+    /// A454 (par. 2.2 e) — la canzone e' ancora nella pila di Songs? Lo dice `SongListView`, che ha la pila.
+    private let isInStack: () -> Bool
 
-    init(song: Song) {
-        _draft = State(initialValue: song)
+    init(song: Song, isInStack: @escaping () -> Bool) {
+        _session = StateObject(wrappedValue: SongEditorSession(song: song))
+        self.isInStack = isInStack
     }
 
     var body: some View {
@@ -21,7 +35,7 @@ struct SongEditorView: View {
                 QStageTheme.bg.ignoresSafeArea()
                 VStack(spacing: 0) {
                     QStageNavBar(backTitle: "SONGS",
-                                 onBack: { dismiss() },
+                                 onBack: leaveWithArrow,
                                  crumb: "EDIT SONG",
                                  trailingTitle: "SAVE",
                                  trailingAction: save,
@@ -29,15 +43,17 @@ struct SongEditorView: View {
                     // A445 (29/11/2026; mandato A445, par. 2.5; CD006 _3, 3.3; il foglio, E1) — con la bozza fuori
                     // dall'ammissibile, la testata «Unavailable»; segue la bozza e sparisce appena la bozza e' ammessa. Il
                     // SAVE resta com'e': una canzone ancora fuori misura si salva e resta non disponibile.
-                    if let first = SectionAdmissibility.summary(of: draft)?.first {
+                    if let first = SectionAdmissibility.summary(of: session.draft)?.first {
                         UnavailableBanner(detail: AdmissibilityText.editorDetail(first), sf: sf)
                     }
                     List {
                         Section {
-                            TextField("Song name", text: $draft.name)
+                            TextField("Song name", text: $session.draft.name)
                                 .font(.custom("JetBrainsMono-SemiBold", size: 17 * sf))
                                 .foregroundColor(QStageTheme.text)
-                            Picker(selection: $draft.countIn) {
+                            // A454 (par. 2.5) — il legame nella forma del Picker del metro (`CountInChoice`): con un
+                            // count-in fuori da 0-2 nessun segmento e' scelto, e il Picker scrive solo 0, 1 o 2.
+                            Picker(selection: countInBinding) {
                                 Text("Off").tag(0)
                                 Text("1 bar").tag(1)
                                 Text("2 bars").tag(2)
@@ -49,19 +65,19 @@ struct SongEditorView: View {
                         .listRowBackground(QStageTheme.surface)
 
                         Section {
-                            ForEach($draft.sections) { $section in
+                            ForEach($session.draft.sections) { $section in
                                 NavigationLink {
-                                    SectionEditorView(section: $section)
+                                    SectionEditorView(section: $section, session: session)
                                 } label: {
                                     SectionRow(section: section, sf: sf)
                                 }
                                 .listRowBackground(QStageTheme.surface)
                             }
-                            .onDelete { draft.sections.remove(atOffsets: $0) }
-                            .onMove { draft.sections.move(fromOffsets: $0, toOffset: $1) }
+                            .onDelete { session.draft.sections.remove(atOffsets: $0) }
+                            .onMove { session.draft.sections.move(fromOffsets: $0, toOffset: $1) }
 
                             Button {
-                                draft.sections.append(SongSection.makeDefault())
+                                session.draft.sections.append(SongSection.makeDefault())
                                 pushNewSection = true   // auto-enter: apri subito l'editor della nuova sezione
                             } label: {
                                 Label("Add Section", systemImage: "plus.circle")
@@ -73,7 +89,7 @@ struct SongEditorView: View {
                             HStack {
                                 Text("Sections").font(.jbMono(.medium, size: 10 * sf)).textCase(.uppercase).foregroundColor(QStageTheme.text2)
                                 Spacer()
-                                if !draft.sections.isEmpty {
+                                if !session.draft.sections.isEmpty {
                                     Button(editMode == .active ? "Done" : "Reorder") {
                                         withAnimation { editMode = editMode == .active ? .inactive : .active }
                                     }
@@ -92,8 +108,8 @@ struct SongEditorView: View {
                     // (append multipli / riordino concorrente / delete durante il push) va spostato a
                     // binding per-ID. (debito annotato — referee 29/06)
                     .navigationDestination(isPresented: $pushNewSection) {
-                        if let last = draft.sections.indices.last {
-                            SectionEditorView(section: $draft.sections[last])
+                        if let last = session.draft.sections.indices.last {
+                            SectionEditorView(section: $session.draft.sections[last], session: session)
                         }
                     }
                 }
@@ -106,18 +122,181 @@ struct SongEditorView: View {
         // `QStageRootView`; https://developer.apple.com/documentation/swiftui/view/toolbar(_:for:)).
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
+        // A454 (par. 2.2 d) — la scena che lascia .active: la sessione salva una volta sola per uscita. La legge anche
+        // `SectionEditorView` (la vista a schermo), e la sessione non fa niente la seconda volta.
+        .onChange(of: scenePhase) { phase in
+            session.sceneChanged(phase)
+        }
+        // A454 (par. 2.2 e) — un'uscita da EDIT SONG che non e' la freccia ne' SAVE (per esempio il gesto di scorrere
+        // indietro, se c'e'): la vista sparisce e la canzone non e' piu' nella pila di Songs. Il controllo si fa al giro
+        // dopo sul filo principale, quando la pila e' gia' cambiata. Con una sezione aperta sopra la canzone e' ancora
+        // nella pila: non e' un'uscita.
+        .onDisappear {
+            Task { @MainActor in
+                guard !session.songExitHandled, !isInStack() else { return }
+                session.songExitHandled = true
+                session.otherExit(at: .altraUscitaCanzone)
+            }
+        }
+    }
+
+    /// A454 (par. 2.5) — il count-in: in lettura un segmento o nessuno, in scrittura solo un segmento.
+    private var countInBinding: Binding<Int> {
+        Binding(
+            get: { CountInChoice.shown(session.draft.countIn) },
+            set: { picked in
+                if let value = CountInChoice.toWrite(picked) { session.draft.countIn = value }
+            }
+        )
+    }
+
+    /// A454 (par. 2.2 a) — la freccia: salva ed esce sempre, anche con un rifiuto o un salvataggio fallito (lo dice
+    /// l'avviso di oggi). La copia si prende adesso; il salvataggio va avanti anche dopo l'uscita.
+    private func leaveWithArrow() {
+        session.songExitHandled = true
+        session.saveInBackground(at: .freccia)
+        dismiss()
     }
 
     private func save() {
+        // A454 (par. 2.2 b) — la copia si prende al tocco; con «niente da salvare» si esce senza scrivere.
+        let snapshot = session.draft
         Task { @MainActor in
             // A443 (28/11/2026, par. 2.10) — l'editor si chiude solo se il negozio non ha rifiutato la modifica;
             // rifiutata (la libreria non e' caricata, o la canzone non c'e' piu') resta aperto con la bozza, e
             // l'avviso lo dice.
-            let response = await store.updateSong(draft)
-            if !response.isRejected {
-                dismiss()
+            let result = await session.save(snapshot, at: .save)
+            if case .gate(let response) = result, response.isRejected {
+                return
             }
+            session.songExitHandled = true
+            dismiss()
         }
+    }
+}
+
+// MARK: - A454 · la sessione dell'editor (mandato A454, par. 2.2, 2.3, 2.9)
+
+/// La copia della canzone e i punti di salvataggio, per EDIT SONG e per SECTION. Ogni punto passa dalla regola
+/// «c'e' da salvare» (`EditorSaveRule`, Models) e, se c'e', dal cancello (`QBeatsStore.updateSong`); ogni punto scrive
+/// la sua riga «[Q-STAGE][EDITOR] salvataggio …» (`EditorSaveLog`). Gira sul filo principale.
+@MainActor
+final class SongEditorSession: ObservableObject {
+    @Published var draft: Song
+    /// EDIT SONG e' gia' uscito da un punto che ha deciso da se' (la freccia, SAVE, un'altra uscita).
+    var songExitHandled = false
+    private var sceneGate = EditorSceneExitGate()
+    /// Il campo BPM della sezione aperta (`commitBPM`), registrato da `SectionEditorView` col suo id.
+    private var openSectionField: (id: UUID, commit: () -> Void)?
+
+    init(song: Song) {
+        draft = song
+    }
+
+    /// Il salvataggio di un punto: la regola, poi il cancello se serve; la riga di registro.
+    @discardableResult
+    func save(_ snapshot: Song, at point: EditorSavePoint) async -> EditorSaveResult {
+        let store = QBeatsStore.shared
+        let result: EditorSaveResult
+        switch EditorSaveRule.decide(draft: snapshot, library: store.songs) {
+        case .nothingToSave:
+            result = .nothingToSave
+        case .toSave:
+            result = .gate(await store.updateSong(snapshot))
+        }
+        log(EditorSaveLog.line(point: point, songID: snapshot.id, result: result))
+        return result
+    }
+
+    /// Un punto che non aspetta: la copia di adesso, il salvataggio in un Task.
+    func saveInBackground(at point: EditorSavePoint) {
+        let snapshot = draft
+        Task { @MainActor in
+            await self.save(snapshot, at: point)
+        }
+    }
+
+    /// Un'altra uscita (par. 2.2 e): come la freccia; ma se la canzone non e' piu' nella libreria e' la pila di A448,
+    /// che torna da sola alla lista e non salva (la decisione di A448).
+    func otherExit(at point: EditorSavePoint) {
+        guard QBeatsStore.shared.songs.contains(where: { $0.id == draft.id }) else {
+            log(EditorSaveLog.line(point: point, songID: draft.id, result: .songGoneStackTrimmed))
+            return
+        }
+        saveInBackground(at: point)
+    }
+
+    func registerSectionField(id: UUID, commit: @escaping () -> Void) {
+        openSectionField = (id, commit)
+    }
+
+    func unregisterSectionField(id: UUID) {
+        if openSectionField?.id == id { openSectionField = nil }
+    }
+
+    /// La scena (par. 2.2 d e 2.3). Alla prima fase fuori da .active di un'uscita: prima il campo BPM della sezione
+    /// aperta, con la regola di `commitBPM`, poi la copia, poi il salvataggio col tempo chiesto a iOS. L'ordine lo da'
+    /// questa funzione, una riga dopo l'altra, non l'ordine dei gestori `onChange` delle due viste.
+    func sceneChanged(_ phase: ScenePhase) {
+        let editorPhase: EditorScenePhase
+        switch phase {
+        case .active: editorPhase = .active
+        case .inactive: editorPhase = .inactive
+        case .background: editorPhase = .background
+        @unknown default: return
+        }
+        let point: EditorSavePoint = editorPhase == .background ? .scenaBackground : .scenaInactive
+        switch sceneGate.step(editorPhase) {
+        case .save:
+            openSectionField?.commit()
+            let snapshot = draft
+            let time = EditorBackgroundTime(point: point)
+            time.begin()
+            Task { @MainActor in
+                await self.save(snapshot, at: point)
+                time.end(reason: "fine-salvataggio")
+            }
+        case .alreadySavedThisExit:
+            log(EditorSaveLog.line(point: point, songID: draft.id, result: .sceneAlreadySaved))
+        case .sameAsBefore, .backActive:
+            break
+        }
+    }
+
+    private func log(_ line: String) {
+        songEditorLogger.notice("\(line, privacy: .public)")
+    }
+}
+
+/// A454 (par. 2.3) — il tempo che si chiede a iOS perche' il salvataggio della scena finisca anche con l'app in sfondo:
+/// `UIApplication.beginBackgroundTask(withName:expirationHandler:)` (Apple: «call this method before writing data to a
+/// file to prevent the system from suspending your app while the operation is in progress», da chiamare il prima
+/// possibile, meglio prima che l'app vada in sfondo; ogni chiamata va chiusa con `endBackgroundTask(_:)`, e il gestore
+/// della scadenza la chiude prima che il tempo finisca: https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:),
+/// https://developer.apple.com/documentation/uikit/uiapplication/endbackgroundtask(_:)). Il tempo si restituisce alla
+/// fine del salvataggio e nel gestore della scadenza, una volta sola; una riga di registro all'inizio e alla fine.
+@MainActor
+final class EditorBackgroundTime {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private let point: EditorSavePoint
+
+    init(point: EditorSavePoint) {
+        self.point = point
+    }
+
+    func begin() {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Q-BEATS editor save") { [weak self] in
+            self?.end(reason: "scadenza")
+        }
+        songEditorLogger.notice("[Q-STAGE][EDITOR] tempo in sfondo chiesto punto:\(self.point.rawValue, privacy: .public) id:\(self.identifier.rawValue, privacy: .public) valido:\(self.identifier != .invalid, privacy: .public)")
+    }
+
+    func end(reason: String) {
+        guard identifier != .invalid else { return }
+        let ended = identifier
+        identifier = .invalid
+        UIApplication.shared.endBackgroundTask(ended)
+        songEditorLogger.notice("[Q-STAGE][EDITOR] tempo in sfondo restituito punto:\(self.point.rawValue, privacy: .public) id:\(ended.rawValue, privacy: .public) motivo:\(reason, privacy: .public)")
     }
 }
 

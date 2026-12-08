@@ -38,7 +38,9 @@ struct SongListView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { id in
                 if let song = store.songs.first(where: { $0.id == id }) {
-                    SongEditorView(song: song)
+                    // A454 (par. 2.2 e) — l'editor chiede alla pila se la sua canzone c'e' ancora: per riconoscere
+                    // un'uscita che non e' la freccia ne' SAVE.
+                    SongEditorView(song: song, isInStack: { path.contains(id) })
                 } else {
                     notFound(id)
                 }

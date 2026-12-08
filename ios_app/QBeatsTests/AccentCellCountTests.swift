@@ -5,6 +5,10 @@ import XCTest
 // Il metro se sta fra 0 e il massimo ammesso (16), se no il massimo: 0 → 0, 1 → 1, 16 → 16, 17 → 16,
 // 4294967295 → 16. La vista (`AccentDisplay` in UI/QStage/SectionEditorView.swift) disegna quel numero; la vista
 // non e' nel banco (il banco compila solo Models).
+// ⚠️ CORRETTO A454 (08/12/2026; mandato A454, par. 2.8; BUGS, `TD-commenti-falsi-e-nomi-dopo-a445-e-a446`). Qui sopra
+// «quante caselle di accento disegna l'editor di una sezione» e «La vista ... disegna quel numero» non valgono piu' da
+// A446 per un metro fuori dai limiti: l'editor non disegna caselle (`SectionEditorSteps.accentArea`) e scrive «Pick a
+// meter to see the accents.». Il numero resta il tetto delle caselle di `AccentDisplay`, come protezione.
 
 final class AccentCellCountTests: XCTestCase {
 

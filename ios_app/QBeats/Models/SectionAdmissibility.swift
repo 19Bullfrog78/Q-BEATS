@@ -151,6 +151,12 @@ enum SectionAdmissibility {
     /// all'editor una casella per battito. Nessun dato cambia: e' solo quante caselle si vedono, e il metro sbagliato
     /// resta scritto in ambra accanto a «Meter». L'editor passa `Int(section.beatsPerBar)`, che non e' mai negativo;
     /// per la regola anche un negativo, che non sta fra 0 e il massimo, da' il massimo.
+    /// ⚠️ CORRETTO A454 (08/12/2026; mandato A454, par. 2.8; BUGS, `TD-commenti-falsi-e-nomi-dopo-a445-e-a446`). Qui
+    /// sopra «Quante caselle di accento disegna l'editor di una sezione» e «Una sezione col metro fuori misura ... non fa
+    /// piu' disegnare all'editor una casella per battito» non valgono piu' da A446: con un metro fuori dai limiti
+    /// l'editor non disegna caselle (`SectionEditorSteps.accentArea`, la riga «Pick a meter to see the accents.»). Il
+    /// numero che questa regola da' resta il tetto delle caselle di `AccentDisplay` (UI/QStage/SectionEditorView.swift),
+    /// come protezione.
     static func accentCellCount(beatsPerBar: Int) -> Int {
         let limit = Int(beatsPerBarRange.upperBound)
         guard beatsPerBar >= 0 else { return limit }

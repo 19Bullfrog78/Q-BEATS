@@ -229,7 +229,11 @@ enum CatalogLogEvent: Sendable {
     case loaded(CatalogLoadReport)
     case rejected(gesture: String, reason: CatalogRejection)
     case saveFailed(CatalogSaveFailure)
-    case saved(files: Int, songs: Int, setlists: Int, backtracks: Int)
+    // A454 (08/12/2026; mandato A454, par. 2.4) — la durata della scrittura, da `writeAll` (`CatalogWriteTiming`): la
+    // porta la riga «salvataggio ok», e la riga del salvataggio fallito quando a fallire e' `writeAll` (`writeFailed`).
+    // `saveFailed` resta per i due fallimenti senza scrittura (dati di prova, cartella non scelta), senza durata.
+    case saved(files: Int, songs: Int, setlists: Int, backtracks: Int, writeDuration: Duration)
+    case writeFailed(CatalogSaveFailure, writeDuration: Duration)
     case testDataLoaded(songs: Int, setlists: Int)                  // A448: i dati di prova in memoria
     case realDataBack(songs: Int, setlists: Int, backtracks: Int)   // A448: il ritorno ai dati veri
 }
@@ -907,16 +911,22 @@ final class CatalogPersistence {
         let mode = writeMode
         let removable = absentAtLoad.subtracting(writtenThisProcess)
         let io = self.io
-        let outcome = await Task.detached(priority: diskPriority) { () -> CatalogWriteOutcome in
-            CatalogDiskIO.writeAll(contents, mode: mode, base: base, removableIfGone: removable, io: io)
+        // A454 (par. 2.4) — la durata dall'inizio alla fine di `writeAll`, dentro il Task della scrittura, con l'orologio
+        // che va sempre avanti (`ContinuousClock`, https://developer.apple.com/documentation/swift/continuousclock).
+        let (outcome, writeDuration) = await Task.detached(priority: diskPriority) { () -> (CatalogWriteOutcome, Duration) in
+            let clock = ContinuousClock()
+            let start = clock.now
+            let outcome = CatalogDiskIO.writeAll(contents, mode: mode, base: base, removableIfGone: removable, io: io)
+            return (outcome, start.duration(to: clock.now))
         }.value
         writtenThisProcess.formUnion(outcome.written)
         if let failure = outcome.failure {
-            log(.saveFailed(failure))
+            log(.writeFailed(failure, writeDuration: writeDuration))
             return .nonSalvato(failure)
         }
         log(.saved(files: outcome.written.count, songs: contents.songs.count,
-                   setlists: contents.setlists.count, backtracks: contents.backtracks.count))
+                   setlists: contents.setlists.count, backtracks: contents.backtracks.count,
+                   writeDuration: writeDuration))
         return .salvato
     }
 }
