@@ -126,10 +126,13 @@ final class QBeatsStore: ObservableObject {
         })
     }
 
+    /// A456 (mandato A456, par. 2.1) — la canzone esce dal catalogo e da tutti gli show, in un solo passaggio dal cancello
+    /// e con un solo salvataggio; gli show si ricalcolano qui dentro, sui dati di questo momento
+    /// (`CatalogDeletion.removeSong`, Models). Una canzone che non c'e' piu': come prima, niente cambia e il cancello salva.
     @discardableResult
     func deleteSong(id: UUID) async -> CatalogGateResponse {
         await persistence.perform(CatalogChange(gesture: "deleteSong", kind: .songsAndShows) { contents in
-            contents.songs.removeAll { $0.id == id }
+            CatalogDeletion.removeSong(id, from: &contents)
             return .applied
         })
     }
@@ -163,10 +166,11 @@ final class QBeatsStore: ObservableObject {
         })
     }
 
+    /// A456 (par. 2.2) — lo show esce, le canzoni non si toccano (`CatalogDeletion.removeShow`, Models).
     @discardableResult
     func deleteSetlist(id: UUID) async -> CatalogGateResponse {
         await persistence.perform(CatalogChange(gesture: "deleteSetlist", kind: .songsAndShows) { contents in
-            contents.setlists.removeAll { $0.id == id }
+            CatalogDeletion.removeShow(id, from: &contents)
             return .applied
         })
     }
@@ -177,6 +181,93 @@ final class QBeatsStore: ObservableObject {
             contents.setlists.move(fromOffsets: source, toOffset: destination)
             return .applied
         })
+    }
+
+    // MARK: - A456 · Eliminare una canzone o uno show (mandato A456, par. 2.1-2.4, 2.10; seguito 1, 1.1)
+    //
+    // Lo slide o il segno rosso chiedono qui; qui si decide la scheda: il rifiuto che si sa prima (4.2, R1, A3, in
+    // quest'ordine, `CatalogDeletion.refusalBeforeConfirmation`) al posto della conferma, oppure la conferma, nella fila
+    // degli avvisi di oggi. «Delete» e «Cancel» arrivano dal presentatore (UI/Components/AlertCardWindow.swift). Ogni gesto
+    // scrive una riga «[Q-STAGE][ELIMINA]». Tutto sul filo principale (la classe e' @MainActor); niente qui gira nel filo
+    // dell'audio.
+
+    /// Lo slide o il segno rosso su una canzone. `road`: «slide» o «segno-reorder».
+    func askDeleteSong(_ id: UUID, road: String) async {
+        let gate = await persistence.deletionRefusal(gesture: "deleteSong")
+        let target = CatalogDeletionPrompt.Target.song(id)
+        guard askRefusal(gate: gate, target: target, what: "canzone", id: id, road: road) else { return }
+        guard let song = songs.first(where: { $0.id == id }) else {
+            os_log("[Q-STAGE][ELIMINA] conferma non aperta bersaglio:canzone id:%{public}@ motivo:canzone-assente strada:%{public}@",
+                   log: .default, type: .default, id.uuidString, road)
+            return
+        }
+        // L'ordine dei nomi: la lista di Shows senza ricerca (`sortedSetlists`).
+        let prompt = CatalogDeletion.songPrompt(song: song, orderedShows: sortedSetlists)
+        alerts.enqueueDeletion(prompt)
+        os_log("[Q-STAGE][ELIMINA] conferma aperta bersaglio:canzone id:%{public}@ show-nominati:%d strada:%{public}@",
+               log: .default, type: .default, id.uuidString,
+               CatalogDeletion.showsContaining(songID: id, in: setlists).count, road)
+    }
+
+    /// Lo slide su una scheda di Shows.
+    func askDeleteShow(_ id: UUID, road: String) async {
+        let gate = await persistence.deletionRefusal(gesture: "deleteSetlist")
+        let target = CatalogDeletionPrompt.Target.show(id)
+        guard askRefusal(gate: gate, target: target, what: "show", id: id, road: road) else { return }
+        guard let show = setlists.first(where: { $0.id == id }) else {
+            os_log("[Q-STAGE][ELIMINA] conferma non aperta bersaglio:show id:%{public}@ motivo:show-assente strada:%{public}@",
+                   log: .default, type: .default, id.uuidString, road)
+            return
+        }
+        alerts.enqueueDeletion(CatalogDeletion.showPrompt(show: show))
+        os_log("[Q-STAGE][ELIMINA] conferma aperta bersaglio:show id:%{public}@ canzoni-nello-show:%d strada:%{public}@",
+               log: .default, type: .default, id.uuidString, show.songIDs.count, road)
+    }
+
+    /// Il rifiuto che si sa prima della conferma: se c'e', la scheda del rifiuto va in fila e la conferma no (falso).
+    /// Lo show aperto si legge da un posto solo, `CatalogDeletion.inQStageNoShowIsOpen` (seguito 1, 1.1).
+    private func askRefusal(gate: CatalogRejection?, target: CatalogDeletionPrompt.Target, what: String, id: UUID,
+                            road: String) -> Bool {
+        let blocked = CatalogDeletion.blockedByOpenShow(target, openShowID: CatalogDeletion.inQStageNoShowIsOpen,
+                                                        shows: setlists)
+        guard let kind = CatalogDeletion.refusalBeforeConfirmation(gate: gate, blockedByOpenShow: blocked) else {
+            return true
+        }
+        alerts.enqueue(kind)
+        os_log("[Q-STAGE][ELIMINA] rifiuto prima della conferma bersaglio:%{public}@ id:%{public}@ motivo:%{public}@ strada:%{public}@",
+               log: .default, type: .default, what, id.uuidString, kind.rawValue, road)
+        return false
+    }
+
+    /// «Delete» nella conferma: la cancellazione dal cancello, e il suo esito nel registro.
+    func confirmDeletion(_ target: CatalogDeletionPrompt.Target) async {
+        let response: CatalogGateResponse
+        switch target {
+        case .song(let id):
+            os_log("[Q-STAGE][ELIMINA] Delete bersaglio:canzone id:%{public}@", log: .default, type: .default, id.uuidString)
+            response = await deleteSong(id: id)
+        case .show(let id):
+            os_log("[Q-STAGE][ELIMINA] Delete bersaglio:show id:%{public}@", log: .default, type: .default, id.uuidString)
+            response = await deleteSetlist(id: id)
+        }
+        let outcome: String
+        switch response {
+        case .salvato: outcome = "salvato"
+        case .nonSalvato: outcome = "non-salvato"
+        case .rifiutato(let reason): outcome = "rifiutato-" + reason.rawValue
+        }
+        os_log("[Q-STAGE][ELIMINA] esito del cancello:%{public}@ canzoni:%d show:%d",
+               log: .default, type: .default, outcome, songs.count, setlists.count)
+    }
+
+    /// «Cancel» nella conferma: niente cambia.
+    func cancelDeletion(_ target: CatalogDeletionPrompt.Target) {
+        switch target {
+        case .song(let id):
+            os_log("[Q-STAGE][ELIMINA] Cancel bersaglio:canzone id:%{public}@", log: .default, type: .default, id.uuidString)
+        case .show(let id):
+            os_log("[Q-STAGE][ELIMINA] Cancel bersaglio:show id:%{public}@", log: .default, type: .default, id.uuidString)
+        }
     }
 
     // MARK: - Backtracks CRUD (A5c-1)

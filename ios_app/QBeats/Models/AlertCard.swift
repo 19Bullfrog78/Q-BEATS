@@ -14,6 +14,9 @@ struct AlertCardIcon: Equatable, Sendable {
     static let attention = AlertCardIcon(systemName: "exclamationmark.triangle", colorHex: "#f5b820")
     /// Divieto rosso: non fatto, rifiutato. Nei fogli di sistema il nome e' lo stesso e il rosso e' quello di oggi.
     static let refused = AlertCardIcon(systemName: "nosign", colorHex: "#ff8a80")
+    /// A456 (par. 2.1, 2.2) — cestino rosso: cancellare davvero (CD006 _3, §2, «Le icone»: `trash`, rosso `#ff8a80`, la
+    /// conferma di 5; CD008 §2.1 e §2.2 b).
+    static let delete = AlertCardIcon(systemName: "trash", colorHex: "#ff8a80")
 }
 
 /// I tre ruoli dei tasti.

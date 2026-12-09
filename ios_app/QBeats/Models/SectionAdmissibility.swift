@@ -17,6 +17,9 @@ import Foundation
 // Fuori da questa regola: i valori e la lunghezza degli accenti (codifica non ratificata), countIn (nessun suono lo
 // legge), beatUnit. Una canzone senza sezioni non ha violazioni: resta com'e' oggi (mandato, par. 2.1; aperto per il
 // referee).
+// ⚠️ CORRETTO A456 (08/12/2026; mandato A456, par. 2.5 e 2.9). «Ammessa» resta vero per la canzone senza sezioni, ma
+// «aperto per il referee» e' deciso: non suona. La regola «suona» (ammessa e con almeno una sezione) e'
+// `ShowResolution.plays` (Models/ShowResolution.swift); l'import resta su questa regola.
 //
 // Nessun decoder cambia: una canzone fuori dall'ammissibile si decodifica, resta in memoria e su disco coi suoi numeri;
 // questa funzione dice soltanto se suona.
@@ -127,6 +130,7 @@ enum SectionAdmissibility {
     }
 
     /// Una canzone e' ammessa se tutte le sue sezioni lo sono (una canzone senza sezioni: si', come oggi).
+    /// ⚠️ CORRETTO A456 (mandato A456, par. 2.9): ammessa si', ma non suona (`ShowResolution.plays`).
     static func isAdmissible(_ song: Song) -> Bool {
         song.sections.allSatisfy { isAdmissible($0) }
     }

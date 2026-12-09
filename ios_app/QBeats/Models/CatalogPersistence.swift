@@ -844,6 +844,19 @@ final class CatalogPersistence {
         return rejection
     }
 
+    /// A456 (mandato A456, par. 2.4) — la cancellazione, prima della conferma: nella forma di `importRefusal` (aspetta il
+    /// caricamento, non scrive, una riga di registro), coi motivi del cancello per una modifica `.songsAndShows`
+    /// (`CatalogDeletion.gateRefusal`: i dati di prova, poi la scrittura «niente»; con «senza-basi» nessun rifiuto). Il
+    /// cancello al momento della scrittura (`perform`) resta.
+    func deletionRefusal(gesture: String) async -> CatalogRejection? {
+        await waitUntilReady()
+        let rejection = CatalogDeletion.gateRefusal(testDataLoaded: testData.isLoaded, writeMode: writeMode)
+        if let rejection {
+            log(.rejected(gesture: gesture, reason: rejection))
+        }
+        return rejection
+    }
+
     /// L'export: aspetta il caricamento; con i dati di prova o con niente si rifiuta, con senza-basi si fa senza le
     /// analisi.
     func exportPermission() async -> CatalogExportPermission {

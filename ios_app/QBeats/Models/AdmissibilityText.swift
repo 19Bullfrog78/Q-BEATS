@@ -100,6 +100,21 @@ enum AdmissibilityText {
     /// Il nome di una sezione senza nome (come `SongEditorView`, «Untitled»).
     static let untitledSection = "Untitled"
 
+    // A456 (08/12/2026; mandato A456, par. 2.5) — la canzone senza sezioni. TESTO CD008 _2, §2.4, firmato da Mauro
+    // l'08/12 («testi ok»): nella lista «Unavailable: no sections»; nella testata dell'editor il titolo «Unavailable» e
+    // la riga «Add a section.», senza la riga del dettaglio.
+    static let noSectionsListLine = "Unavailable: no sections"
+    static let addASection = "Add a section."
+
+    /// La seconda riga ambra di una canzone nella lista di Songs: la prima violazione (`listLine`), oppure, per la canzone
+    /// ammessa senza sezioni, «Unavailable: no sections»; nil se la canzone suona (la riga di oggi).
+    static func listLine(for song: Song) -> String? {
+        if let first = SectionAdmissibility.summary(of: song)?.first {
+            return listLine(first)
+        }
+        return song.sections.isEmpty ? noSectionsListLine : nil
+    }
+
     /// La seconda riga nella lista delle canzoni: «Unavailable: BPM 640 · allowed 20–500» (senza «+N more»).
     /// A446 — con la riga a schermo (`screenLine`): «Unavailable: BPM not valid · allowed 20–500».
     static func listLine(_ first: AdmissibilityViolation) -> String {

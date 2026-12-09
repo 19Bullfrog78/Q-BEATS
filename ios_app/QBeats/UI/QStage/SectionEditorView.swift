@@ -6,6 +6,9 @@ import SwiftUI
 /// (un solo punto di salvataggio)» non vale piu': tornando con «‹ SONG» o con «DONE», per ogni altra uscita e quando la
 /// scena lascia .active, la sessione dell'editor (`SongEditorSession`, UI/QStage/SongEditorView.swift) salva da sola,
 /// dal cancello e solo se c'e' qualcosa da salvare.
+/// ⚠️ CORRETTO A456 (08/12/2026; mandato A456, par. 2.7; 145 A, DECISIONI_MAURO_2026-12-08, par. 4; CD008 _2 §3.1). DONE
+/// non c'e' piu': si torna con «‹ SONG», che salva. Dove i commenti di questo file nominano «DONE», valgono come storia; il
+/// punto `EditorSavePoint.sezioneDone` resta in Models e nessuno lo chiama piu'.
 /// Accenti in v1 = SOLA LETTURA (rispecchiano il display Live; encoding accenti deferito al cluster-ratifica).
 struct SectionEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -63,11 +66,10 @@ struct SectionEditorView: View {
             ZStack {
                 QStageTheme.bg.ignoresSafeArea()
                 VStack(spacing: 0) {
+                    // A456 (mandato A456, par. 2.7; 145 A) — via DONE: resta «‹ SONG», che salva.
                     QStageNavBar(backTitle: "SONG",
                                  onBack: { leave(at: .sezioneSong) },
                                  crumb: "SECTION",
-                                 trailingTitle: "DONE",
-                                 trailingAction: { leave(at: .sezioneDone) },
                                  sf: sf)
                     List {
                         nameTempo(sf)

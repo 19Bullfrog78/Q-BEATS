@@ -30,7 +30,7 @@ final class ShowResolutionTests: XCTestCase {
         let rows = ShowResolution.detailRows(songIDs: [a.id, gone, b.id, c.id], catalog: [a, b, c])
         XCTAssertEqual(rows.map(\.song.id), [a.id, b.id, c.id])
         XCTAssertEqual(rows.map(\.number), [1, 2, 3])
-        XCTAssertEqual(rows.map(\.isAdmissible), [true, false, true])
+        XCTAssertEqual(rows.map(\.plays), [true, false, true])   // A456: il campo `isAdmissible` si chiama `plays`
         XCTAssertTrue(ShowResolution.showsDimmedListWhenNothingPlays(rows: rows))
         XCTAssertFalse(ShowResolution.showsDimmedListWhenNothingPlays(
             rows: ShowResolution.detailRows(songIDs: [gone], catalog: [a])))

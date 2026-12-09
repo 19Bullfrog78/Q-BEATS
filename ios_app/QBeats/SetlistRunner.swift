@@ -93,9 +93,9 @@ final class SetlistRunner: ObservableObject {
     init(setlist: Setlist, store: QBeatsStore) {
         let resolved = store.resolve(setlist)
         self.catalog = resolved.songs
-        os_log("[Q-BEATS][L1.b] SetlistRunner init — songs:%d missing:%d",
+        os_log("[Q-BEATS][L1.b] SetlistRunner init — songs:%d missing:%d non-suonano:%d",
                log: .default, type: .default,
-               resolved.songs.count, resolved.missingIDs.count)
+               resolved.songs.count, resolved.missingIDs.count, setlist.songIDs.count - resolved.songs.count - resolved.missingIDs.count)
     }
 
     // MARK: - Derivati

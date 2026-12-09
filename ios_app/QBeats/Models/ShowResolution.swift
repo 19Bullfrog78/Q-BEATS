@@ -16,17 +16,30 @@ import Foundation
 //
 // `detailHeadline`: la testata del dettaglio (domanda 142): le canzoni non ammesse contano come le mancanti; se nessuna
 // suona e c'e' almeno un id, «0 playable · N unavailable» con N = mancanti + non ammesse; altrimenti quella di oggi.
+//
+// ⚠️ CORRETTO A456 (08/12/2026; mandato A456, par. 2.5; BUGS, `TD-canzone-senza-sezioni-ferma-lo-show`). Qui sopra «solo
+// quelle ammesse», «ammessa o no» e «le non ammesse» dicono meno del vero: da A456 la regola e' «suona» (`plays`), cioe'
+// ammessa E con almeno una sezione. Una canzone senza sezioni e' ammessa (Models/SectionAdmissibility.swift) ma non suona:
+// `resolve` la salta come una non ammessa (il runner, i minuti, START e la lista degli show di Q-Live non la contano),
+// `detailRows` la mostra al suo posto, spenta, e `unavailableCount` la conta. Il campo della riga si chiama `plays`.
 
 struct ShowDetailRow: Identifiable {
     /// La posizione fra le righe mostrate, contata da 1.
     let number: Int
     let song: Song
-    let isAdmissible: Bool
+    /// A456 (par. 2.5) — la canzone suona (`ShowResolution.plays`). Era `isAdmissible`, che con la canzone senza sezioni
+    /// non diceva piu' il vero.
+    let plays: Bool
 
     var id: Int { number }
 }
 
 enum ShowResolution {
+
+    /// A456 (par. 2.5) — «suona»: la canzone e' ammessa (`SectionAdmissibility.isAdmissible`) e ha almeno una sezione.
+    static func plays(_ song: Song) -> Bool {
+        SectionAdmissibility.isAdmissible(song) && !song.sections.isEmpty
+    }
 
     /// La risoluzione di uno show: la regola di `QBeatsStore.resolve(_:)`. Una canzone si cerca per id, la prima che
     /// lo porta (come oggi).
@@ -35,7 +48,7 @@ enum ShowResolution {
         var missing: [UUID] = []
         for id in songIDs {
             if let song = catalog.first(where: { $0.id == id }) {
-                if SectionAdmissibility.isAdmissible(song) {
+                if plays(song) {
                     resolved.append(song)
                 }
             } else {
@@ -50,8 +63,7 @@ enum ShowResolution {
         var rows: [ShowDetailRow] = []
         for id in songIDs {
             guard let song = catalog.first(where: { $0.id == id }) else { continue }
-            rows.append(ShowDetailRow(number: rows.count + 1, song: song,
-                                      isAdmissible: SectionAdmissibility.isAdmissible(song)))
+            rows.append(ShowDetailRow(number: rows.count + 1, song: song, plays: plays(song)))
         }
         return rows
     }
@@ -60,7 +72,7 @@ enum ShowResolution {
     static func unavailableCount(songIDs: [UUID], catalog: [Song]) -> Int {
         songIDs.reduce(0) { count, id in
             guard let song = catalog.first(where: { $0.id == id }) else { return count + 1 }
-            return count + (SectionAdmissibility.isAdmissible(song) ? 0 : 1)
+            return count + (plays(song) ? 0 : 1)
         }
     }
 

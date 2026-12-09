@@ -46,6 +46,15 @@ enum CatalogText {
     // TESTO PROVVISORIO — da confermare da CD. L'export rifiutato con i dati di prova: CD006 non ha questo testo, lo ha
     // composto il referee con le regole di CD006 §2 (mandato A448, par. 2.8).
     static let exportRefusedTestData = "Backup not made: test data is loaded."
+
+    // A456 (08/12/2026; mandato A456, par. 2.1-2.3) — TESTO CD008 _2, firmato da Mauro l'08/12 («testi ok»), e CD006 _3,
+    // §2 e §3 voce 5. I titoli e i messaggi della conferma stanno in Models/CatalogDeletion.swift.
+    // A3 — il rifiuto della cancellazione con lo show aperto (CD008 §2.3), uguale per lo show e per la canzone
+    static let notDeletedTitle = "Not deleted"
+    static let endShowFirstMessage = "End the show in Q-Live first."
+    // I tasti della conferma (CD006 §3 voce 5; CD008 §2.1 e §2.2 b)
+    static let deleteButton = "Delete"
+    static let cancelButton = "Cancel"
 }
 
 /// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate
@@ -104,6 +113,11 @@ enum CatalogAlertKind: String, Sendable {
     case r2 = "R2"
     case s1 = "S1"
     case testData = "4.2"   // A448: una modifica coi dati di prova in memoria
+    case notDeleted = "A3"  // A456 (par. 2.3): la cancellazione dello show aperto o di una sua canzone
+    /// A456 (par. 2.1, 2.2): la conferma di una cancellazione. Il titolo e il messaggio cambiano con la canzone o lo show:
+    /// li porta l'avviso in fila (`CatalogAlertItem.deletion`), non il tipo; qui restano vuoti e non vanno mai a schermo da
+    /// soli (`CatalogAlertQueue.enqueue` non mette in fila questo tipo, lo fa solo `enqueueDeletion`).
+    case deleteConfirm = "conferma"
 
     var title: String {
         switch self {
@@ -111,6 +125,8 @@ enum CatalogAlertKind: String, Sendable {
         case .l2: return CatalogText.backtracksNotLoadedTitle
         case .r1, .r2, .testData: return CatalogText.notSavedTitle
         case .s1: return CatalogText.changesNotSavedTitle
+        case .notDeleted: return CatalogText.notDeletedTitle
+        case .deleteConfirm: return ""
         }
     }
 
@@ -122,6 +138,8 @@ enum CatalogAlertKind: String, Sendable {
         case .r2: return CatalogText.songMissingMessage
         case .s1: return CatalogText.changesNotSavedMessage
         case .testData: return CatalogText.testDataMessage
+        case .notDeleted: return CatalogText.endShowFirstMessage
+        case .deleteConfirm: return ""
         }
     }
 
@@ -129,7 +147,8 @@ enum CatalogAlertKind: String, Sendable {
     var icon: AlertCardIcon {
         switch self {
         case .l1, .l2, .s1: return .attention
-        case .r1, .r2, .testData: return .refused
+        case .r1, .r2, .testData, .notDeleted: return .refused
+        case .deleteConfirm: return .delete
         }
     }
 
@@ -137,8 +156,9 @@ enum CatalogAlertKind: String, Sendable {
     /// le sue due strade (mandato A448, par. 2.7).
     var actions: [CatalogAlertAction] {
         switch self {
-        case .l1, .l2, .r1, .r2, .s1: return [.ok]
+        case .l1, .l2, .r1, .r2, .s1, .notDeleted: return [.ok]
         case .testData: return [.backToMyData, .ok]
+        case .deleteConfirm: return [.delete, .cancel]
         }
     }
 
@@ -149,26 +169,38 @@ enum CatalogAlertKind: String, Sendable {
 }
 
 /// Che cosa fa un tasto di un avviso del catalogo. Tutti chiudono l'avviso; «Back to my data» prima rimette i dati veri.
+/// A456: «Delete» chiede al negozio la cancellazione della conferma; «Cancel» non cambia niente.
 enum CatalogAlertAction: Equatable, Sendable {
     case ok
     case backToMyData
+    case delete
+    case cancel
 
     var button: AlertCardButton {
         switch self {
         case .ok: return AlertCardButton(title: CatalogText.okButton, role: .safe)
         case .backToMyData: return AlertCardButton(title: CatalogText.backToMyData, role: .normal)
+        case .delete: return AlertCardButton(title: CatalogText.deleteButton, role: .destructive)
+        case .cancel: return AlertCardButton(title: CatalogText.cancelButton, role: .safe)
         }
     }
 }
 
 /// Un avviso in fila, col suo identificativo: il presentatore lega la presentazione a lui.
+/// A456 (par. 2.1, 2.2): la conferma di una cancellazione porta con se' il bersaglio, il titolo e il messaggio
+/// (`deletion`); per tutti gli altri avvisi `deletion` e' nil e la scheda e' quella del tipo, come prima.
 struct CatalogAlertItem: Identifiable, Equatable {
     let id: UUID
     let kind: CatalogAlertKind
+    var deletion: CatalogDeletionPrompt? = nil
 
-    var title: String { kind.title }
-    var message: String { kind.message }
-    var card: AlertCardContent { kind.card }
+    var title: String { card.title }
+    var message: String { card.message ?? "" }
+    var card: AlertCardContent {
+        guard let deletion else { return kind.card }
+        return AlertCardContent(icon: kind.icon, title: deletion.title, message: deletion.message,
+                                buttons: kind.actions.map(\.button))
+    }
     var actions: [CatalogAlertAction] { kind.actions }
 }
 
@@ -238,8 +270,18 @@ final class CatalogAlertQueue: ObservableObject {
     }
 
     func enqueue(_ kind: CatalogAlertKind) {
+        // A456: la conferma di una cancellazione entra solo con i suoi testi, da `enqueueDeletion`.
+        guard kind != .deleteConfirm else { return }
         if items.last?.kind == kind { return }
         items.append(CatalogAlertItem(id: UUID(), kind: kind))
+        refresh()
+    }
+
+    /// A456 (par. 2.1, 2.2) — la conferma di una cancellazione, nella fila di oggi, uno per volta; una uguale all'ultima in
+    /// fila non si aggiunge.
+    func enqueueDeletion(_ prompt: CatalogDeletionPrompt) {
+        if let last = items.last, last.kind == .deleteConfirm, last.deletion == prompt { return }
+        items.append(CatalogAlertItem(id: UUID(), kind: .deleteConfirm, deletion: prompt))
         refresh()
     }
 

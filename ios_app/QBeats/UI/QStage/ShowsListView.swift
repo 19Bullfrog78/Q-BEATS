@@ -199,21 +199,43 @@ struct ShowsListView: View {
         }
     }
 
+    // A456 (mandato A456, par. 2.2; seguito 1, 1.4) — la lista e' una `List` come quella di Songs, per lo slide: le
+    // schede uguali dentro, gli spazi di prima (11 fra due schede, 16 ai lati, 0 sopra la prima, 16 sotto l'ultima) con
+    // `listRowInsets`, niente separatori, sfondo trasparente. Lo slide verso sinistra mostra «Delete», che apre la
+    // conferma; `allowsFullSwipe: false`, come in Songs
+    // (https://developer.apple.com/documentation/swiftui/view/swipeactions(edge:allowsfullswipe:content:)). La scheda
+    // resta senza tocco e senza selezione (nessun tasto nella riga, nessuna selezione della lista). Funziona anche con la
+    // ricerca, sulle schede che si vedono. Prima: uno `ScrollView` con un `LazyVStack(spacing: 11)`, `padding(.horizontal,
+    // 16)` e `padding(.bottom, 16)`.
     private var showList: some View {
-        ScrollView {
-            // .list (§CSS): padding 0 16, gap 11.
-            LazyVStack(spacing: 11) {
-                ForEach(visibleShows) { show in
-                    showCard(show)
-                }
+        let shows = visibleShows
+        return List {
+            ForEach(Array(shows.enumerated()), id: \.element.id) { index, show in
+                showCard(show)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: index == 0 ? 0 : 5.5, leading: 16,
+                                              bottom: index == shows.count - 1 ? 16 : 5.5, trailing: 16))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            Task { @MainActor in
+                                await store.askDeleteShow(show.id, road: searchText.isEmpty ? "slide" : "slide-ricerca")
+                            }
+                        } label: {
+                            Text(CatalogText.deleteButton)
+                        }
+                        .tint(QStageTheme.stop)
+                    }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)   // .list padding verticale 0 (§CSS); il bottom è inset di scroll
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     // .showrow (§CSS): radius 15, padding 15/16, bg surface, bordo line, inset-top 1px .04.
     // NIENTE chevron / NIENTE tap (falsa-promessa: editing show = §8 differito).
+    // ⚠️ CORRETTO A456 (mandato A456, par. 2.2 e 2.9): qui sopra «NIENTE tap» resta vero, ma la scheda ora ha lo slide
+    // verso sinistra, che mostra «Delete» (`showList`).
     private func showCard(_ show: Setlist) -> some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
@@ -222,6 +244,10 @@ struct ShowsListView: View {
                 // di rename → per creazione NON può essere vuoto. MA l'IMPORT/restore
                 // (QBeatsStore.addSetlist ← QBeatsBackupManager:233) NON valida il nome → un archivio
                 // importato può portarne uno vuoto. Tenuto perché raggiungibile; la copy è dominio CD.
+                // ⚠️ CORRETTO A456 (mandato A456, par. 2.9; BUGS, `TD-commenti-falsi-e-codice-morto-dopo-a443`). Qui sopra
+                // «(QBeatsStore.addSetlist ← QBeatsBackupManager:233)» non vale piu': l'import passa dal passo unico
+                // `importCatalog` (QBeatsBackupManager.swift → QBeatsStore.importCatalog → CatalogPersistence.performImport),
+                // e il nome resta senza controllo. «Untitled show» lo usa anche la conferma per eliminare lo show.
                 Text(show.name.isEmpty ? "Untitled show" : show.name)
                     .font(.custom("Inter-SemiBold", size: 16))
                     .tracking(-0.2)

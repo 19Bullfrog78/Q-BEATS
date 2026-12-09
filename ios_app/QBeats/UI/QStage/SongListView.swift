@@ -40,6 +40,7 @@ struct SongListView: View {
                 if let song = store.songs.first(where: { $0.id == id }) {
                     // A454 (par. 2.2 e) — l'editor chiede alla pila se la sua canzone c'e' ancora: per riconoscere
                     // un'uscita che non e' la freccia ne' SAVE.
+                    // ⚠️ CORRETTO A456 (mandato A456, par. 2.7; 145 A): SAVE non c'e' piu', resta la freccia.
                     SongEditorView(song: song, isInStack: { path.contains(id) })
                 } else {
                     notFound(id)
@@ -139,19 +140,54 @@ struct SongListView: View {
         } else {
             List {
                 ForEach(store.songs) { song in
-                    Button {
-                        guard editMode != .active else { return }
-                        path.append(song.id)
-                    } label: {
-                        SongCard(song: song, sf: sf)
+                    HStack(spacing: 0) {
+                        // A456 (mandato A456, par. 2.1; seguito 1, 1.3) — in «Reorder» il segno rosso a sinistra della
+                        // riga apre la conferma, come lo slide. Il segno di sistema lo portava `onDelete`, che non c'e'
+                        // piu' (seguito 1, 1.2). Il bersaglio e' 44 x 44 punti (Human Interface Guidelines, Accessibility:
+                        // iOS e iPadOS, misura di base dei controlli 44x44 pt,
+                        // https://developer.apple.com/design/human-interface-guidelines/accessibility). Fuori da
+                        // «Reorder» non c'e'.
+                        if editMode == .active {
+                            Button {
+                                askDelete(song.id, road: "segno-reorder")
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .font(.system(size: 22 * sf))
+                                    .foregroundColor(QStageTheme.stop)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(Text(CatalogText.deleteButton))
+                        }
+                        Button {
+                            guard editMode != .active else { return }
+                            path.append(song.id)
+                        } label: {
+                            SongCard(song: song, sf: sf)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 5.5 * sf, leading: 16 * sf,
                                               bottom: 5.5 * sf, trailing: 16 * sf))
+                    // A456 (par. 2.1; seguito 1, 1.2) — lo slide apre la conferma e non cancella. `onDelete` si toglie:
+                    // la sua azione arriva quando la riga e' gia' stata tolta dalla lista
+                    // (https://developer.apple.com/documentation/swiftui/dynamicviewcontent/ondelete(perform:)). Al suo
+                    // posto un solo tasto «Delete»; `allowsFullSwipe: false`: lo slide lungo non esegue il tasto da solo
+                    // (https://developer.apple.com/documentation/swiftui/view/swipeactions(edge:allowsfullswipe:content:)).
+                    // Il tasto non ha il ruolo `.destructive`: il rosso viene da `tint(_:)` (la stessa pagina), cosi' il
+                    // tocco non tocca la riga prima della conferma.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button {
+                            askDelete(song.id, road: "slide")
+                        } label: {
+                            Text(CatalogText.deleteButton)
+                        }
+                        .tint(QStageTheme.stop)
+                    }
                 }
-                .onDelete(perform: deleteSongs)
                 .onMove(perform: moveSongs)
             }
             .listStyle(.plain)
@@ -197,10 +233,11 @@ struct SongListView: View {
         }
     }
 
-    private func deleteSongs(_ offsets: IndexSet) {
-        let ids = offsets.map { store.songs[$0].id }
+    /// A456 (par. 2.1, 2.4) — lo slide o il segno rosso: il negozio decide la scheda (il rifiuto che si sa prima, oppure
+    /// la conferma); la cancellazione arriva solo dal tasto «Delete» della conferma.
+    private func askDelete(_ id: UUID, road: String) {
         Task { @MainActor in
-            for id in ids { await store.deleteSong(id: id) }
+            await store.askDeleteSong(id, road: road)
         }
     }
 
@@ -230,10 +267,12 @@ private struct SongCard: View {
                 // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — la riga va a capo solo dopo un «·»
                 // (`AdmissibilityWrappedLine`): la seconda riga parte sotto la prima lettera del testo, non sotto il
                 // triangolo, che sta sulla linea di base della prima riga.
-                if let first = SectionAdmissibility.summary(of: song)?.first {
+                // A456 (mandato A456, par. 2.5; CD008 _2 §2.4 a) — la regola «suona»: anche la canzone ammessa senza
+                // sezioni ha la riga ambra, «Unavailable: no sections», nella stessa forma (`AdmissibilityText.listLine(for:)`).
+                if let line = AdmissibilityText.listLine(for: song) {
                     HStack(alignment: .firstTextBaseline, spacing: 6 * sf) {
                         Image(systemName: "exclamationmark.triangle")
-                        AdmissibilityWrappedLine(line: AdmissibilityText.listLine(first), tracking: 0.3 * sf)
+                        AdmissibilityWrappedLine(line: line, tracking: 0.3 * sf)
                     }
                     .font(.jbMono(.medium, size: 11 * sf))
                     .foregroundColor(QStageTheme.amber)

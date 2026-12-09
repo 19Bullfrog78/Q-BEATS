@@ -11,6 +11,9 @@ private let songEditorLogger = Logger(subsystem: "com.bullfrog.qbeats", category
 /// (`updateSong`) e solo se la copia e' diversa dalla canzone nella libreria (`EditorSaveRule`), con la freccia, con
 /// SAVE, al ritorno dalla sezione, quando la scena lascia .active e per ogni altra uscita. La copia sta in
 /// `SongEditorSession`, qui sotto.
+/// ⚠️ CORRETTO A456 (08/12/2026; mandato A456, par. 2.7 e 2.9; 145 A, DECISIONI_MAURO_2026-12-08, par. 4; CD008 _2 §3.1).
+/// SAVE non c'e' piu': si esce con la freccia, che salva. Dove i commenti di questo file nominano SAVE (qui sopra «con
+/// SAVE», e piu' sotto), valgono come storia; il punto `EditorSavePoint.save` resta in Models e nessuno lo chiama piu'.
 /// Modello INVARIATO — nessun campo nuovo.
 struct SongEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -34,17 +37,21 @@ struct SongEditorView: View {
             ZStack {
                 QStageTheme.bg.ignoresSafeArea()
                 VStack(spacing: 0) {
+                    // A456 (mandato A456, par. 2.7; 145 A) — via SAVE: resta la freccia, che salva.
                     QStageNavBar(backTitle: "SONGS",
                                  onBack: leaveWithArrow,
                                  crumb: "EDIT SONG",
-                                 trailingTitle: "SAVE",
-                                 trailingAction: save,
                                  sf: sf)
                     // A445 (29/11/2026; mandato A445, par. 2.5; CD006 _3, 3.3; il foglio, E1) — con la bozza fuori
                     // dall'ammissibile, la testata «Unavailable»; segue la bozza e sparisce appena la bozza e' ammessa. Il
                     // SAVE resta com'e': una canzone ancora fuori misura si salva e resta non disponibile.
+                    // A456 (par. 2.5; CD008 _2 §2.4 b) — la regola «suona»: la canzone ammessa senza sezioni ha la testata
+                    // col titolo «Unavailable» e la riga «Add a section.», senza la riga del dettaglio; compare appena si
+                    // toglie l'ultima sezione e sparisce appena se ne aggiunge una (segue la bozza).
                     if let first = SectionAdmissibility.summary(of: session.draft)?.first {
-                        UnavailableBanner(detail: AdmissibilityText.editorDetail(first), sf: sf)
+                        UnavailableBanner(line: AdmissibilityText.fixIt, detail: AdmissibilityText.editorDetail(first), sf: sf)
+                    } else if !ShowResolution.plays(session.draft) {
+                        UnavailableBanner(line: AdmissibilityText.addASection, detail: nil, sf: sf)
                     }
                     List {
                         Section {
@@ -53,14 +60,27 @@ struct SongEditorView: View {
                                 .foregroundColor(QStageTheme.text)
                             // A454 (par. 2.5) — il legame nella forma del Picker del metro (`CountInChoice`): con un
                             // count-in fuori da 0-2 nessun segmento e' scelto, e il Picker scrive solo 0, 1 o 2.
-                            Picker(selection: countInBinding) {
-                                Text("Off").tag(0)
-                                Text("1 bar").tag(1)
-                                Text("2 bars").tag(2)
-                            } label: {
-                                Text("Count-in").font(.jbMono(.medium, size: 15 * sf))
+                            // A456 (mandato A456, par. 2.8; CD008 _2 §3.2) — sotto il selettore, nella stessa riga della
+                            // lista, il triangolo e «Count-in not valid» in ambra, JetBrains Mono Regular 12 per sf, il
+                            // triangolo alla misura del testo; sparisce appena si sceglie un segmento. Legge e basta.
+                            VStack(alignment: .leading, spacing: 6 * sf) {
+                                Picker(selection: countInBinding) {
+                                    Text("Off").tag(0)
+                                    Text("1 bar").tag(1)
+                                    Text("2 bars").tag(2)
+                                } label: {
+                                    Text("Count-in").font(.jbMono(.medium, size: 15 * sf))
+                                }
+                                .pickerStyle(.segmented)
+                                if CountInChoice.showsNotValid(session.draft.countIn) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 6 * sf) {
+                                        Image(systemName: "exclamationmark.triangle")
+                                        Text(CountInChoice.notValid)
+                                    }
+                                    .font(.jbMono(.regular, size: 12 * sf))
+                                    .foregroundColor(QStageTheme.amber)
+                                }
                             }
-                            .pickerStyle(.segmented)
                         }
                         .listRowBackground(QStageTheme.surface)
 
@@ -158,21 +178,6 @@ struct SongEditorView: View {
         dismiss()
     }
 
-    private func save() {
-        // A454 (par. 2.2 b) — la copia si prende al tocco; con «niente da salvare» si esce senza scrivere.
-        let snapshot = session.draft
-        Task { @MainActor in
-            // A443 (28/11/2026, par. 2.10) — l'editor si chiude solo se il negozio non ha rifiutato la modifica;
-            // rifiutata (la libreria non e' caricata, o la canzone non c'e' piu') resta aperto con la bozza, e
-            // l'avviso lo dice.
-            let result = await session.save(snapshot, at: .save)
-            if case .gate(let response) = result, response.isRejected {
-                return
-            }
-            session.songExitHandled = true
-            dismiss()
-        }
-    }
 }
 
 // MARK: - A454 · la sessione dell'editor (mandato A454, par. 2.2, 2.3, 2.9)
@@ -333,8 +338,11 @@ private struct SectionRow: View {
 /// A445 (CD006 _3, 3.3; il foglio, E1, `.q-banner`) — la testata ambra dell'editor della canzone: ambra al 12% con bordo al
 /// 32%, raggio 13, margini 6/16/12, dentro 12/14; titolo col triangolo, JetBrains Mono 700 14 ambra; riga JetBrains Mono 12
 /// bianco .86; dettaglio JetBrains Mono 12 ambra. Tutto in JetBrains Mono (Design System §4.1).
+/// A456 (par. 2.5; CD008 _2 §2.4 b) — la riga arriva da fuori («Fix it to play this song.» o «Add a section.»); il
+/// dettaglio puo' mancare (la canzone senza sezioni): allora la testata ha il titolo e la riga.
 private struct UnavailableBanner: View {
-    let detail: String
+    let line: String
+    let detail: String?
     let sf: CGFloat
 
     var body: some View {
@@ -345,13 +353,15 @@ private struct UnavailableBanner: View {
             }
             .font(.jbMono(.bold, size: 14 * sf))
             .foregroundColor(QStageTheme.amber)
-            Text(AdmissibilityText.fixIt)
+            Text(line)
                 .font(.jbMono(.regular, size: 12 * sf))
                 .foregroundColor(Color.white.opacity(0.86))
             // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — il dettaglio va a capo solo dopo un «·».
-            AdmissibilityWrappedLine(line: detail)
-                .font(.jbMono(.regular, size: 12 * sf))
-                .foregroundColor(QStageTheme.amber)
+            if let detail {
+                AdmissibilityWrappedLine(line: detail)
+                    .font(.jbMono(.regular, size: 12 * sf))
+                    .foregroundColor(QStageTheme.amber)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 12 * sf)

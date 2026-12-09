@@ -333,6 +333,11 @@ struct QLiveShowsView: View {
     // `songIDs` (orfani inclusi) mentre i minuti venivano già da `estimatedDuration(for:)`, che
     // è `resolve(...).songs.reduce(...)` (`QBeatsStore.swift:166-168`, risolti soltanto) — «5
     // songs · 12 min» dove i 12 minuti erano di 3 canzoni.
+    // ⚠️ CORRETTO A456 (08/12/2026; mandato A456, par. 2.9; BUGS, `TD-commenti-falsi-e-nomi-dopo-a445-e-a446` e
+    // `TD-commenti-falsi-e-codice-morto-dopo-a443`). Qui sopra «`QBeatsStore.swift:166-168`» rimanda a righe vecchie:
+    // `estimatedDuration(for:)` e' in Store/QBeatsStore.swift (a 7421a08ea15fd3729508058fd391fed5c2353bb0, :255-256). E
+    // «risolti soltanto» dice meno del vero: i risolti sono le sole canzoni che suonano (`ShowResolution.plays`: ammesse e
+    // con almeno una sezione, da A445 e A456); le non ammesse e le senza sezioni non stanno ne' nel numero ne' nei minuti.
     // ⛔ Toccato il SOLO conteggio. Il colore resta `QStageTheme.text2` (`:293`): è uno dei
     // quattro elementi del ticket aperto `TD-qlive-token-text2r-non-onorato`, da fare in quel
     // giro insieme agli altri tre, non qui.

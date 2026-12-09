@@ -24,4 +24,13 @@ enum CountInChoice {
     static func toWrite(_ picked: Int) -> Int? {
         segments.contains(picked) ? picked : nil
     }
+
+    // A456 (08/12/2026; mandato A456, par. 2.8) — il segno del count-in fuori misura. TESTO CD008 _2, §3.2, firmato da Mauro
+    // l'08/12 («testi ok»). Il segno legge e basta: nessuna scrittura.
+    static let notValid = "Count-in not valid"
+
+    /// Il segno sotto il selettore: quando nessun segmento e' scelto, cioe' il count-in non e' 0, 1 o 2.
+    static func showsNotValid(_ countIn: Int) -> Bool {
+        shown(countIn) == noSegment
+    }
 }

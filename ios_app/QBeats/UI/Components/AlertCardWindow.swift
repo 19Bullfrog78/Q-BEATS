@@ -103,10 +103,23 @@ final class CatalogAlertPresenter {
     private func tapped(_ item: CatalogAlertItem, _ index: Int) {
         guard shownID == item.id, item.actions.indices.contains(index) else { return }
         let store = QBeatsStore.shared
+        let action = item.actions[index]
         // Prima il ritorno e poi la chiusura: cosi' un 4.2 dietro questo non va a schermo in mezzo.
-        if item.actions[index] == .backToMyData {
+        if action == .backToMyData {
             store.returnToRealData()
         }
         store.alerts.confirm(item.id)
+        // A456 (mandato A456, par. 2.1, 2.2) — la conferma di una cancellazione: chiusa la scheda, «Delete» chiede la
+        // cancellazione al negozio (dal cancello; un rifiuto lo dice l'avviso di oggi, dopo), «Cancel» la lascia stare.
+        // Sul filo principale (questa classe e' @MainActor).
+        guard let deletion = item.deletion else { return }
+        switch action {
+        case .delete:
+            Task { @MainActor in await store.confirmDeletion(deletion.target) }
+        case .cancel:
+            store.cancelDeletion(deletion.target)
+        case .ok, .backToMyData:
+            break
+        }
     }
 }

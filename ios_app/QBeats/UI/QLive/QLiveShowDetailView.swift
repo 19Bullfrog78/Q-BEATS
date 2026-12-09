@@ -589,7 +589,7 @@ struct QLiveShowDetailView: View {
     private func songRow(_ row: ShowDetailRow) -> some View {
         let song = row.song
         let section = song.sections.first
-        let dim: Double = row.isAdmissible ? 1.0 : 0.4   // token DS --disabled: 0.4
+        let dim: Double = row.plays ? 1.0 : 0.4   // token DS --disabled: 0.4
         return HStack(spacing: 12) {
             Color.clear
                 .frame(width: 4)
@@ -613,7 +613,7 @@ struct QLiveShowDetailView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(dim)
-            if !row.isAdmissible {
+            if !row.plays {
                 HStack(spacing: 5) {
                     Image(systemName: "exclamationmark.triangle")
                     Text(AdmissibilityText.unavailable)

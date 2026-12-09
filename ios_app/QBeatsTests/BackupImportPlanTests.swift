@@ -246,7 +246,8 @@ final class BackupImportPlanTests: XCTestCase {
         let spente = try XCTUnwrap(m.setlists.last?.setlist)
         XCTAssertEqual(ShowResolution.resolve(songIDs: vecchio.songIDs, catalog: catalog).songs.map(\.name),
                        ["Alba", "Brezza"])
-        XCTAssertEqual(ShowResolution.detailRows(songIDs: vecchio.songIDs, catalog: catalog).map(\.isAdmissible),
+        // A456: il campo `isAdmissible` della riga si chiama `plays`.
+        XCTAssertEqual(ShowResolution.detailRows(songIDs: vecchio.songIDs, catalog: catalog).map(\.plays),
                        [true, false, true, false, false, false])
         XCTAssertEqual(ShowResolution.detailHeadline(
                            songIDsCount: spente.songIDs.count,
