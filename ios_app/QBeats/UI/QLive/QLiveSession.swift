@@ -101,6 +101,13 @@ final class QLiveSession: ObservableObject {
     /// scelta) e lasciato a `endShow`. Il runner non lo tiene (risolve solo le canzoni, A393 §4.2):
     /// lo tiene la stanza, come il resto della memoria dello show. `nil` = nessuno show. Solo main.
     @Published private(set) var showName: String? = nil
+    /// A458 SEGUITO-1 (10/12/2026; mandato A458, par. 2.7; seguito 1, 2.2) — i numeri di riga del dettaglio dello show
+    /// delle canzoni che suonano, nell'ordine del runner (`ShowResolution.playingRowNumbers`; l'elemento k e' il numero
+    /// della k-esima canzone che suona): li calcola `QLiveRootView` una volta sola, all'apertura dello show, dagli stessi
+    /// dati da cui nasce il runner, e non si ricalcolano (l'import puo' cambiare il catalogo a show aperto). Presi a
+    /// `install`, lasciati a `endShow`, come `showName`. Li legge il player del Solo per «Untitled song N». [] = nessuno
+    /// show. Solo main.
+    @Published private(set) var songRowNumbers: [Int] = []
     /// «Visto collegato in questo show» per Link, Wi-Fi e MIDI (`ShowConnectionMemory`, Models/,
     /// col suo banco): azzerato a `install` e a `endShow`, alimentato dagli specchi del motore
     /// (`attachConnectionMemory`). Lo leggono le spie (`StatusLightsDecision`); in M1 nessuna vista.
@@ -521,13 +528,15 @@ final class QLiveSession: ObservableObject {
     ///    col runner nuovo: alla riapertura di uno show nella stessa stanza la macchina non
     ///    cambia (è già FUORI da `reset`), e senza questo la lista d'ingresso non proporrebbe la 1.
     ///    «Installa e basta» resta vero per l'audio: non avvia, non arma.
-    func install(_ newRunner: SetlistRunner, showName: String, audioEngine: AudioEngine) {
+    func install(_ newRunner: SetlistRunner, showName: String, songRowNumbers: [Int], audioEngine: AudioEngine) {
         runner = newRunner
         // SOLO-G1-PEZZO-1-M1 · A394 — lo show ha un nome e un ricordo nuovo dei collegati. Il ricordo
         // riparte da zero, prende subito la lettura di adesso (gli specchi del motore, su main) e poi
         // segue gli specchi finché la stanza vive (iscrizione idempotente: al secondo show nella
         // stessa stanza l'ascolto c'è già, e la lettura di adesso è ciò che lo rimette in pari).
         self.showName = showName
+        // A458 SEGUITO-1 (seguito 1, 2.2) — i numeri del player, accanto al nome dello show.
+        self.songRowNumbers = songRowNumbers
         connectionMemory = .none
         os_log("[Q-BEATS][SOLO-M1][STANZA] show installato nome:%{public}@ - ricordo azzerato",
                log: .default, type: .default, showName)
@@ -633,6 +642,8 @@ final class QLiveSession: ObservableObject {
         os_log("[Q-BEATS][SOLO-M1][STANZA] show chiuso nome:%{public}@ - ricordo azzerato",
                log: .default, type: .default, showName ?? "nil")
         showName = nil
+        // A458 SEGUITO-1 (seguito 1, 2.2) — via i numeri del player, col nome dello show.
+        songRowNumbers = []
         connectionMemory = .none
         // A386 · B2b (A2) — lo show si chiude QUI: il Direttore smette di ripetere il proprio stato
         // e, allo scadere della soglia, i Follower vanno FUORI (foglio 2D-QUATER, L5).

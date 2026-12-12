@@ -100,10 +100,10 @@ final class SoloScreenDecisionTests: XCTestCase {
 
     func testAStoppedSectionWithoutANameIsSectionN() {
         // Punto 109: senza nome, o con soli spazi, «Section N», N = indice + 1.
-        XCTAssertEqual(screen(.stopped, sectionIndex: 2, sectionName: "").relationLine, "Resume from Section 3")
-        XCTAssertEqual(screen(.stopped, sectionIndex: 0, sectionName: "   ").relationLine, "Resume from Section 1")
+        XCTAssertEqual(screen(.stopped, sectionIndex: 2, sectionName: "").relationLine, "Resume from Untitled section 3")
+        XCTAssertEqual(screen(.stopped, sectionIndex: 0, sectionName: "   ").relationLine, "Resume from Untitled section 1")
         XCTAssertEqual(screen(.standby(nextSongName: "Mare"), sectionIndex: 4, sectionName: nil).relationLine,
-                       "Resume from Section 5")
+                       "Resume from Untitled section 5")
     }
 
     func testAStopWithoutASongNameLeavesTheNameEmpty() {
@@ -151,8 +151,8 @@ final class SoloScreenDecisionTests: XCTestCase {
         // V1/V2: il nome viene dal caso `.standby(nextSongName:)`, il numero dal posto della canzone del runner.
         let v = screen(.standby(nextSongName: ""), sectionIndex: 0, songNumber: 2)
         XCTAssertEqual(v.kind, .veil)
-        XCTAssertEqual(v.songName, "Song 2")
-        XCTAssertEqual(screen(.standby(nextSongName: "   "), sectionIndex: 0, songNumber: 7).songName, "Song 7")
+        XCTAssertEqual(v.songName, "Untitled song 2")
+        XCTAssertEqual(screen(.standby(nextSongName: "   "), sectionIndex: 0, songNumber: 7).songName, "Untitled song 7")
         XCTAssertEqual(screen(.standby(nextSongName: "Mare"), sectionIndex: 0, songNumber: 2).songName, "Mare")
         // La lineetta di una canzone che non si risolve (`SetlistRunner.armNextSong`) resta com'è.
         XCTAssertEqual(screen(.standby(nextSongName: "\u{2014}"), sectionIndex: 0, songNumber: 2).songName, "\u{2014}")
@@ -162,21 +162,21 @@ final class SoloScreenDecisionTests: XCTestCase {
         // H dopo lo Stop: il nome è `runner.currentSong?.name`.
         let stopped = screen(.stopped, sectionIndex: 2, currentSongName: "", songNumber: 2)
         XCTAssertEqual(stopped.kind, .resume)
-        XCTAssertEqual(stopped.songName, "Song 2")
-        XCTAssertEqual(screen(.stopped, sectionIndex: 0, currentSongName: "  ", songNumber: 4).songName, "Song 4")
+        XCTAssertEqual(stopped.songName, "Untitled song 2")
+        XCTAssertEqual(screen(.stopped, sectionIndex: 0, currentSongName: "  ", songNumber: 4).songName, "Untitled song 4")
         XCTAssertEqual(screen(.stopped, sectionIndex: 2, currentSongName: "Circuz", songNumber: 2).songName, "Circuz")
         // Una canzone che non si risolve non è una canzone senza nome: il nome resta vuoto (A398 §9, caso 3).
         XCTAssertEqual(screen(.stopped, sectionIndex: 2, currentSongName: nil, songNumber: 2).songName, "")
         // H al rientro con la sezione conservata: il nome dal caso `.standby`, come in V1.
         let kept = screen(.standby(nextSongName: ""), sectionIndex: 3, currentSongName: "Altro", songNumber: 5)
         XCTAssertEqual(kept.kind, .resume)
-        XCTAssertEqual(kept.songName, "Song 5")
+        XCTAssertEqual(kept.songName, "Untitled song 5")
     }
 
     func testAnUnnamedSongInMotionIsSongNInTheHeader() {
         for state in [LivePlaybackState.playing, .countIn(countdown: 4), .starting, .loopActive,
                       .overlayStop(sectionName: "Bridge", songName: "")] {
-            XCTAssertEqual(screen(state, songNameInMotion: "", songNumber: 2, displayWritten: true).headerTitle, "Song 2",
+            XCTAssertEqual(screen(state, songNameInMotion: "", songNumber: 2, displayWritten: true).headerTitle, "Untitled song 2",
                            "stato \(state)")
             XCTAssertEqual(screen(state, songNameInMotion: "Circuz", songNumber: 2, displayWritten: true).headerTitle,
                            "Circuz", "stato \(state)")

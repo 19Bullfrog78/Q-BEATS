@@ -158,7 +158,9 @@ struct SongListView: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel(Text(CatalogText.deleteButton))
+                            // A458 (mandato A458, par. 2.3; CD009 _2 §3.5, B5) — VoiceOver dice quale canzone:
+                            // «Delete “Highway Star”», il titolo della conferma senza «?» (Models/CatalogDeletion.swift).
+                            .accessibilityLabel(Text(CatalogDeletion.songDeleteLabel(song)))
                         }
                         Button {
                             guard editMode != .active else { return }
@@ -257,7 +259,8 @@ private struct SongCard: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4 * sf) {
-                Text(song.name.isEmpty ? "Untitled" : song.name)
+                // A458 (par. 2.5) — il nome di ripiego dalla costante di Models, anche per un nome di soli spazi.
+                Text(CatalogDeletion.songName(song))
                     .font(.custom("Inter-SemiBold", size: 17 * sf))
                     .tracking(-0.2 * sf)
                     .foregroundColor(QStageTheme.text)

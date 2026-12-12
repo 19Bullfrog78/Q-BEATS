@@ -28,8 +28,10 @@ struct QStageRootView: View {
                 .tabItem { Label("Shows", systemImage: "rectangle.stack") }
                 .tag(Tab.shows)
 
+            // A458 (mandato A458, par. 2.8; CD009 _2 §4.1, S3, firmato da Mauro il 10/12) — a schermo solo inglese:
+            // «Coming soon.», la parola della Home per le porte non ancora aperte. Nient'altro della scheda cambia.
             QStagePlaceholderTab(title: "Media",
-                                 message: "Libreria Tracks — prossima fetta.",
+                                 message: "Coming soon.",
                                  systemImage: "waveform",
                                  onExit: onExit)
                 .tabItem { Label("Media", systemImage: "waveform") }

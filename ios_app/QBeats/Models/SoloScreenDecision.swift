@@ -111,6 +111,9 @@ enum SoloScreenDecision {
     /// - `sectionIndex`: `runner.currentSectionIdx`; `sectionName`: `runner.currentSection?.name` (`nil` = non si risolve).
     /// - `currentSongName`: `runner.currentSong?.name`, la canzone che il Play fa ripartire a `.stopped`.
     /// - `showName`: `room.showName`; `songNameInMotion`: `session.currentSongName`, il titolo di K.
+    /// - ⚠️ CORRETTO A458 (mandato A458, par. 2.7; seguito 1, 2.2): `songNumber` non e' piu' `runner.currentSongIdx + 1`
+    ///   ma il numero della riga della canzone del runner nel dettaglio dello show (`SongNameDecision.numberInShow`, dai
+    ///   numeri che la stanza fissa all'apertura); nil = fuori dall'elenco, «Untitled song». Senza nome «Untitled song N».
     /// - `songNumber`: il posto nello show della canzone del runner, da 1 (`runner.currentSongIdx + 1`): è la
     ///   canzone di `currentSongName`, del nome in `.standby(nextSongName:)` e di `songNameInMotion` (il runner li
     ///   legge tutti da `currentSong`); `displayWritten`: il display della canzone è scritto
@@ -123,7 +126,7 @@ enum SoloScreenDecision {
                        currentSongName: String?,
                        showName: String?,
                        songNameInMotion: String,
-                       songNumber: Int,
+                       songNumber: Int?,
                        displayWritten: Bool,
                        sectionBPM: Double?,
                        sectionBeatsPerBar: UInt32?,

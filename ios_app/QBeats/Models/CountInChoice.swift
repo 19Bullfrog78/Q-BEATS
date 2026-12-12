@@ -27,7 +27,13 @@ enum CountInChoice {
 
     // A456 (08/12/2026; mandato A456, par. 2.8) — il segno del count-in fuori misura. TESTO CD008 _2, §3.2, firmato da Mauro
     // l'08/12 («testi ok»). Il segno legge e basta: nessuna scrittura.
-    static let notValid = "Count-in not valid"
+    // A458 (mandato A458, par. 2.4; CD009 _2 §3.6, B6) — «not valid» non si spezza: fra «not» e «valid» lo spazio che non
+    // va a capo, U+00A0 NO-BREAK SPACE, classe GL di Unicode, Non-breaking («Glue»): «Prohibit line breaks before and
+    // after» (UAX #14, Unicode Line Breaking Algorithm, https://www.unicode.org/reports/tr14/, tabella 1; regola LB12 «Do
+    // not break after NBSP and related characters»; LB12a, niente a capo prima, salvo dopo spazi e trattini). Se la riga
+    // va a capo, va a capo allo spazio dopo «Count-in». A schermo le lettere sono le stesse. Che il testo di SwiftUI
+    // segua UAX #14 per U+00A0: non misurato (lo guarda il collaudo, col testo grande).
+    static let notValid = "Count-in not\u{00A0}valid"
 
     /// Il segno sotto il selettore: quando nessun segmento e' scelto, cioe' il count-in non e' 0, 1 o 2.
     static func showsNotValid(_ countIn: Int) -> Bool {

@@ -26,9 +26,20 @@ enum CatalogDeletion {
 
     // MARK: I testi
 
-    /// CD008 §2.1 e §2.2: «Delete “Highway Star”?», «Delete “Sagra”?».
+    /// CD008 §2.1 e §2.2: «Delete “Highway Star”?», «Delete “Sagra”?». A458: l'etichetta di VoiceOver e il «?».
     static func title(name: String) -> String {
-        "Delete \u{201C}\(name)\u{201D}?"
+        deleteLabel(name: name) + "?"
+    }
+
+    /// A458 (mandato A458, par. 2.3; CD009 _2 §3.5, B5, firmato da Mauro il 10/12) — l'etichetta di VoiceOver del segno
+    /// rosso di «Reorder»: «Delete “Highway Star”», cioe' il titolo della conferma senza «?».
+    static func deleteLabel(name: String) -> String {
+        "Delete \u{201C}\(name)\u{201D}"
+    }
+
+    /// A458 (par. 2.3) — l'etichetta del segno rosso di una canzone, col nome di ripiego («Delete “Untitled song”»).
+    static func songDeleteLabel(_ song: Song) -> String {
+        deleteLabel(name: songName(song))
     }
 
     /// CD008 §2.1 a.
@@ -36,21 +47,31 @@ enum CatalogDeletion {
     /// CD008 §2.2 b.
     static let songsStay = "Its songs stay."
     /// La canzone senza nome, come la sua riga in Songs (UI/QStage/SongListView.swift, «Untitled»).
-    static let untitledSong = "Untitled"
+    /// ⚠️ CORRETTO A458 (mandato A458, par. 2.5; CD009 _2 §9): fuori da uno show «Untitled song»
+    /// (`SongNameDecision.untitled`); la riga di Songs legge `songName`, non un letterale.
+    static let untitledSong = SongNameDecision.untitled
     /// Lo show senza nome, come la sua scheda in Shows (UI/QStage/ShowsListView.swift, «Untitled show»).
+    /// A458 (par. 2.5): la scheda di Shows e le schermate di Q-Live leggono `showName`.
     static let untitledShow = "Untitled show"
     /// CD008 §2.1 c: un nome di show piu' lungo di 20 caratteri si taglia ai primi 20 e si aggiunge «…».
     static let shortNameLimit = 20
     static let ellipsis = "\u{2026}"
 
-    /// Il nome di una canzone come nella sua riga di Songs.
+    /// Il nome di una canzone come nella sua riga di Songs. A458 (par. 2.5): un nome vuoto o di soli spazi
+    /// (`SectionNameDecision.isBlank`) e' «Untitled song».
     static func songName(_ song: Song) -> String {
-        song.name.isEmpty ? untitledSong : song.name
+        SectionNameDecision.isBlank(song.name) ? untitledSong : song.name
     }
 
-    /// Il nome di uno show come nella sua scheda di Shows.
+    /// Il nome di uno show come nella sua scheda di Shows. A458 (par. 2.5): un nome vuoto o di soli spazi e'
+    /// «Untitled show».
     static func showName(_ show: Setlist) -> String {
-        show.name.isEmpty ? untitledShow : show.name
+        showName(show.name)
+    }
+
+    /// A458 (par. 2.5) — lo stesso, dal solo nome.
+    static func showName(_ name: String) -> String {
+        SectionNameDecision.isBlank(name) ? untitledShow : name
     }
 
     /// Il nome di uno show nel messaggio: oltre 20 caratteri (i `Character` di Swift) i primi 20 e «…».

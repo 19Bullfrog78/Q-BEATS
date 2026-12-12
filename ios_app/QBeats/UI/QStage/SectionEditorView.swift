@@ -255,10 +255,8 @@ struct SectionEditorView: View {
             }
         } header: {
             Text("Meter & Accents").font(.jbMono(.medium, size: 10 * sf)).textCase(.uppercase).foregroundColor(QStageTheme.text2)
-        } footer: {
-            Text("Accents are read-only in v1 (they mirror the Live display). Editing arrives with the ratified accent encoding.")
-                .font(.jbMono(.regular, size: 11 * sf))
-                .foregroundColor(QStageTheme.text3)
+            // A458 (mandato A458, par. 2.9; CD009 _2 §4.1, S4, firmato da Mauro il 10/12) — via la nota sotto «Meter &
+            // Accents» (la parte footer): «read-only» lo dice gia' la legenda degli accenti, che resta.
         }
         .listRowBackground(QStageTheme.surface)
     }

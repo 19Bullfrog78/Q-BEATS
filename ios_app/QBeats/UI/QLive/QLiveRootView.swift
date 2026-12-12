@@ -334,9 +334,16 @@ struct QLiveRootView: View {
         //    «show aperto» per A2 e ricalcola la proposta), attacca, naviga.
         let firstStart = roomSession.runner == nil
         if firstStart {
+            // A458 SEGUITO-1 (10/12/2026; mandato A458, par. 2.7; seguito 1, 2.2) — i numeri di riga delle canzoni che
+            // suonano, per «Untitled song N» nel player del Solo: subito prima di creare il runner, nello stesso passaggio
+            // sul main, dagli stessi dati (`show.songIDs` e il catalogo del negozio, che `SetlistRunner` risolve con
+            // `QBeatsStore.resolve`). Non si ricalcolano mentre lo show suona.
+            let songRowNumbers = ShowResolution.playingRowNumbers(songIDs: show.songIDs,
+                                                                  catalog: QBeatsStore.shared.songs)
             roomSession.install(SetlistRunner(setlist: show,
                                               store: QBeatsStore.shared),
                                 showName: show.name,
+                                songRowNumbers: songRowNumbers,
                                 audioEngine: audioEngine)
         }
         // ⟦A337⟧ (09/09/2026) — L'ASCOLTO DEL PLAY DEL DIRETTORE SI

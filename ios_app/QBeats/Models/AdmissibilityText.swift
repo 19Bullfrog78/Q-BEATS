@@ -98,7 +98,9 @@ enum AdmissibilityText {
     /// La riga della testata dell'editor.
     static let fixIt = "Fix it to play this song."
     /// Il nome di una sezione senza nome (come `SongEditorView`, «Untitled»).
-    static let untitledSection = "Untitled"
+    /// ⚠️ CORRETTO A458 (mandato A458, par. 2.5; DECISIONI_MAURO_2026-12-10, par. 4): fuori dal player «Untitled section»
+    /// (`SectionNameDecision.untitled`), anche per un nome di soli spazi.
+    static let untitledSection = SectionNameDecision.untitled
 
     // A456 (08/12/2026; mandato A456, par. 2.5) — la canzone senza sezioni. TESTO CD008 _2, §2.4, firmato da Mauro
     // l'08/12 («testi ok»): nella lista «Unavailable: no sections»; nella testata dell'editor il titolo «Unavailable» e
@@ -124,7 +126,8 @@ enum AdmissibilityText {
     /// Il dettaglio della testata dell'editor: «Chorus · BPM 640 · allowed 20–500».
     /// A446 — con la riga a schermo (`screenLine`): «Chorus · BPM not valid · allowed 20–500».
     static func editorDetail(_ first: AdmissibilityViolation) -> String {
-        let name = first.sectionName.isEmpty ? untitledSection : first.sectionName
+        // A458 (par. 2.5) — la regola sola del nome vuoto (`SectionNameDecision.isBlank`), non piu' `isEmpty`.
+        let name = SectionNameDecision.outsidePlayer(first.sectionName)
         return "\(name) \(dot) " + screenLine(first.value)
     }
 

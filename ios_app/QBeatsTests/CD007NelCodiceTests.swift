@@ -102,7 +102,7 @@ final class CD007NelCodiceTests: XCTestCase {
         XCTAssertEqual(utf8(rejected.line), utf8("BPM not valid \u{00B7} allowed 20\u{2013}500 \u{00B7} +1 more"))
         let meter = violation(.meter(beatsPerBar: UInt32.max, beatUnit: 4), section: "")
         XCTAssertEqual(utf8(AdmissibilityText.editorDetail(meter)),
-                       utf8("Untitled \u{00B7} Meter not valid \u{00B7} allowed 1\u{2013}16 beats"))
+                       utf8("Untitled section \u{00B7} Meter not valid \u{00B7} allowed 1\u{2013}16 beats"))
         // Un valore sbagliato che non e' «not valid» resta com'e'.
         XCTAssertEqual(utf8(AdmissibilityText.listLine(violation(.bpm(640)))),
                        utf8("Unavailable: BPM 640 \u{00B7} allowed 20\u{2013}500"))

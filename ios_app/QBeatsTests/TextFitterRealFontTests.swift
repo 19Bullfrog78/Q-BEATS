@@ -314,6 +314,46 @@ final class TextFitterRealFontTests: XCTestCase {
         }
     }
 
+    // MARK: - A458 · le sezioni e le canzoni senza nome nel teleprompter e in Next (mandato A458, par. 2.11)
+    // «Untitled section 12» a 68 non sta su una riga (calcolo del referee coi caratteri del deposito: 576,0 su 366) e va
+    // su due, «Untitled» e «section 12» (248,2 e 315,3): sta nelle regole di oggi (fino a tre righe, da 68 a 42), niente
+    // cambia nel codice. «Untitled section 3» con lo stesso conto. Se il banco desse un altro corpo o un altro numero di
+    // righe, si scrive nel referto: la regola non si cambia. Le larghezze di CoreText si stampano nel log della CI.
+
+    func testUntitledSectionTwelveAndThreeAreSixtyEightOnTwoLines() {
+        let expected: [(name: String, lines: [String])] = [
+            ("Untitled section 12", ["Untitled", "section 12"]), ("Untitled section 3", ["Untitled", "section 3"]),
+        ]
+        for e in expected {
+            let f = section(e.name)
+            let oneLine = m.width(of: e.name, fontName: SoloFonts.interExtraBold, size: 68, trackingEm: -0.035)
+            print("[A458][CORETEXT] sezione «\(e.name)» a 68 su una riga = \(String(format: "%.4f", oneLine)); \(describe(f)); righe \(f.lines.map { String(format: "%.4f", $0.width) })")
+            XCTAssertGreaterThan(oneLine, 366, e.name)
+            XCTAssertEqual(f.size, 68, "\(e.name): \(describe(f))")
+            XCTAssertEqual(texts(f), e.lines, "\(e.name): \(describe(f))")
+            XCTAssertFalse(f.truncated)
+            assertBlock(f, top: 322.6, bottom: 469.4, baselines: [384.0, 457.5], sheet: [384, 457], e.name)
+        }
+    }
+
+    func testUntitledSongTwelveAndUntitledSectionTwelveInNextAsTheBenchMeasures() {
+        // Next (UI/QLive/QLiveKit.swift, `QLiveSolo.Next`; UI/Live/Solo/SoloNextView.swift): riquadro largo 354
+        // (`SoloPlayerGeometry.next`), margini 16 e 16, 12 fra l'etichetta (Inter 600 19) e il valore (Inter 700 28,
+        // spaziatura -0,015 em), una riga, i puntini alla fine. Spazio del valore = 354 - 2 x 16 - etichetta - 12 (CD009 _2
+        // §9 b: 216,6 per «Next song»). Si misura e si stampa: sta o no, e di quanto. Il telefono lo guarda il collaudo.
+        let cases: [(label: String, value: String)] = [
+            ("Next song", "Untitled song 12"), ("Next", "Untitled section 12"), ("Next song", "Untitled song 112"),
+        ]
+        for c in cases {
+            let label = m.width(of: c.label, fontName: SoloFonts.interSemiBold, size: 19, trackingEm: 0)
+            let value = m.width(of: c.value, fontName: SoloFonts.interBold, size: 28, trackingEm: -0.015)
+            let room = 354 - 2 * 16 - label - 12
+            print("[A458][CORETEXT] Next «\(c.label)» = \(String(format: "%.4f", label)); «\(c.value)» = \(String(format: "%.4f", value)); spazio = \(String(format: "%.4f", room)); margine = \(String(format: "%.4f", room - value))")
+            XCTAssertGreaterThan(label, 0, c.label)
+            XCTAssertGreaterThan(value, 0, c.value)
+        }
+    }
+
     // MARK: - A403 · Solo REV22, punto 118: il nome lungo in testata
     // La regola: `SoloHeaderTitle.fit`, sopra `TextFitter`: Inter 700, spaziatura −0,01 em, una riga larga 254, da 24 a
     // 17 a scendere di 1; a 17 i puntini, alla fine. Gli attesi sono del foglio (sezione N: N1–N6) e del referee

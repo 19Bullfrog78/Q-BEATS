@@ -265,7 +265,14 @@ struct LiveView: View {
                     //    il tasto escono dalla stessa regola; righe e corpi dal pezzo del testo (`TextFitter`).
                     // A401 (10/10/2026) — Solo REV20, punto 116: il posto nello show della canzone del runner, da 1, per
                     //    «Song N» dove il player del Solo scrive una canzone senza nome (`SongNameDecision`).
-                    let soloSongNumber = runner.currentSongIdx + 1
+                    // ⚠️ CORRETTO A458 SEGUITO-1 (mandato A458, par. 2.7; seguito 1, 2.2) — non piu' il posto del runner + 1:
+                    //    il numero della riga della canzone nel dettaglio dello show, dai numeri che la stanza ha fissato
+                    //    all'apertura (`room.songRowNumbers`), all'indice del runner; e quello della canzone dopo,
+                    //    all'indice dopo. Fuori dall'elenco nil: «Untitled song», senza numero.
+                    let soloSongNumber = SongNameDecision.numberInShow(playingIndex: runner.currentSongIdx,
+                                                                      rowNumbers: room.songRowNumbers)
+                    let soloNextSongNumber = SongNameDecision.numberInShow(playingIndex: runner.currentSongIdx + 1,
+                                                                          rowNumbers: room.songRowNumbers)
                     // A429 — lo stesso schermo, da `liveSoloScreen()` (lo leggono anche la riga dello schermo e la porta
                     //    del pedale), con gli stessi ingressi di prima.
                     let soloScreen = liveSoloScreen()
@@ -282,6 +289,7 @@ struct LiveView: View {
                                            clickMuted: audioEngine.appSettings.clickMuted,
                                            barsPerSection: runner.currentSong?.sections.map { $0.repetitions } ?? [],
                                            songNumber: soloSongNumber,
+                                           nextSongNumber: soloNextSongNumber,
                                            contentOpacity: 1.0,
                                            onExit: onExit,
                                            onToggleMute: { audioEngine.appSettings.clickMuted.toggle() },
@@ -1494,7 +1502,8 @@ struct LiveView: View {
                                   currentSongName: runner.currentSong?.name,
                                   showName: room.showName,
                                   songNameInMotion: session.currentSongName,
-                                  songNumber: runner.currentSongIdx + 1,
+                                  songNumber: SongNameDecision.numberInShow(playingIndex: runner.currentSongIdx,
+                                                                            rowNumbers: room.songRowNumbers),
                                   displayWritten: session.macroBarCurrent > 0,
                                   sectionBPM: runner.currentSection?.bpm,
                                   sectionBeatsPerBar: runner.currentSection?.beatsPerBar,

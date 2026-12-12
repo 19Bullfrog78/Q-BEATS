@@ -92,6 +92,27 @@ struct SongEditorView: View {
                                     SectionRow(section: section, sf: sf)
                                 }
                                 .listRowBackground(QStageTheme.surface)
+                                // A458 SEGUITO-1 (10/12/2026; mandato A458, par. 2.2; seguito 1, 2.1, la strada S1; CD009
+                                // _2 §2.2, A2) — lo slide sulla riga di una sezione mostra un solo tasto «Delete»
+                                // (`CatalogText.deleteButton`) tinto `QStageTheme.stop`, nella forma di Songs
+                                // (UI/QStage/SongListView.swift, `swipeActions`). Il comportamento non cambia: il tasto e
+                                // lo slide lungo (`allowsFullSwipe: true`, il primo tasto si esegue da solo) tolgono la
+                                // sezione dalla bozza con l'azione di prima (`remove(atOffsets:)`), senza conferma
+                                // (BUGS, TD-slide-lungo-toglie-una-sezione-senza-conferma, Fase 10). Con le azioni dello
+                                // slide SwiftUI non crea piu' il Delete di `onDelete` e quello lo si fa da se'
+                                // (https://developer.apple.com/documentation/swiftui/view/swipeactions(edge:allowsfullswipe:content:)).
+                                // `.onDelete` resta, per il segno rosso di sistema in «Reorder»: se quel segno resta con
+                                // le azioni dello slide la pagina non lo dice, lo guarda il collaudo (seguito 1, 2.1).
+                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                    Button {
+                                        if let index = session.draft.sections.firstIndex(where: { $0.id == section.id }) {
+                                            session.draft.sections.remove(atOffsets: IndexSet(integer: index))
+                                        }
+                                    } label: {
+                                        Text(CatalogText.deleteButton)
+                                    }
+                                    .tint(QStageTheme.stop)
+                                }
                             }
                             .onDelete { session.draft.sections.remove(atOffsets: $0) }
                             .onMove { session.draft.sections.move(fromOffsets: $0, toOffset: $1) }
@@ -311,7 +332,8 @@ private struct SectionRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3 * sf) {
-                Text(section.name.isEmpty ? "Untitled" : section.name)
+                // A458 (par. 2.5) — un nome vuoto o di soli spazi e' «Untitled section» (Models/SoloNextDecision.swift).
+                Text(SectionNameDecision.outsidePlayer(section.name))
                     .font(.custom("JetBrainsMono-SemiBold", size: 15 * sf))
                     .foregroundColor(QStageTheme.text)
                 Text(meta)

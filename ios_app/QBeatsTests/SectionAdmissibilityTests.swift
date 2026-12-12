@@ -191,7 +191,7 @@ final class SectionAdmissibilityTests: XCTestCase {
         XCTAssertEqual(utf8(AdmissibilityText.fixIt), utf8("Fix it to play this song."))
         XCTAssertEqual(utf8(AdmissibilityText.editorDetail(chorus)), utf8("Chorus \u{00B7} BPM 640 \u{00B7} allowed 20\u{2013}500"))
         XCTAssertEqual(utf8(AdmissibilityText.editorDetail(untitled)),
-                       utf8("Untitled \u{00B7} BPM 640 \u{00B7} allowed 20\u{2013}500"))
+                       utf8("Untitled section \u{00B7} BPM 640 \u{00B7} allowed 20\u{2013}500"))
     }
 
     /// Il valore di una violazione non sembra mai ammesso; 1e19 si scrive senza chiudere l'app.

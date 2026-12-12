@@ -25,7 +25,13 @@ struct SoloPlayerView: View {
     let barsPerSection: [Int]
     /// A401, punto 116 — il posto nello show della canzone in corso, da 1 (`runner.currentSongIdx + 1`, dal
     /// chiamante): per «Song N» nel titolo e, più uno, dopo «Next song».
-    let songNumber: Int
+    /// ⚠️ CORRETTO A458 SEGUITO-1 (mandato A458, par. 2.7; seguito 1, 2.2): il numero della riga della canzone in corso
+    /// nel dettaglio dello show (`SongNameDecision.numberInShow`, dal chiamante), per «Untitled song N» nel titolo; nil
+    /// = «Untitled song». La canzone dopo ha il suo, `nextSongNumber`, non piu' «più uno».
+    let songNumber: Int?
+    /// A458 SEGUITO-1 (seguito 1, 2.2) — il numero della riga della canzone dopo (all'indice del runner + 1), per
+    /// «Untitled song N» dopo «Next song»; nil = nessuna dopo, o fuori dall'elenco.
+    let nextSongNumber: Int?
     let contentOpacity: Double
     let onExit: () -> Void
     let onToggleMute: () -> Void
@@ -106,7 +112,7 @@ struct SoloPlayerView: View {
         return SoloNextDecision.next(nextSectionName: session.nextSectionName,
                                      nextSectionNumber: session.macroBarCurrent + 1,
                                      nextSongName: session.nextSongName,
-                                     nextSongNumber: songNumber + 1)
+                                     nextSongNumber: nextSongNumber)
     }
 
     /// La barra della canzone: le battute di ogni sezione della canzone (dal runner, `currentSong`), la sezione in

@@ -470,7 +470,8 @@ struct QLiveShowDetailView: View {
                 //   ⇒ il `.lineSpacing(3.08)` di `EmptyStateKit.swift:63` è ESATTO su entrambe
                 //   le ipotesi, non più l'«APPROSSIMAZIONE» dichiarata a :56. Quel file NON è
                 //   toccato qui: la rettifica del suo commento è fuori dal perimetro di A139.
-                Text(setlist.name.isEmpty ? "Untitled show" : setlist.name)
+                // A458 (par. 2.5) — anche un nome di soli spazi e' «Untitled show» (Models/CatalogDeletion.swift).
+                Text(CatalogDeletion.showName(setlist))
                     .font(.custom("Inter-ExtraBold", size: 29 * scaleFactor))
                     .tracking(-0.6)
                     .foregroundColor(.white)
@@ -606,7 +607,9 @@ struct QLiveShowDetailView: View {
             // `DESIGN_SYSTEM_QBEATS.md:107`) e NON la regola `BOX5_QBEATS.md:162`
             // (JetBrains Mono 700 28pt), che vale per il nome-brano del TELEPROMPTER della
             // Vista LIVE, non per una riga di lista.
-            Text(song.name)
+            // A458 (mandato A458, par. 2.5; CD009 _2 §9 a) — una canzone senza nome, o di soli spazi, dentro lo show e'
+            // «Untitled song N», N = il numero della riga, lo stesso della colonna a sinistra (`row.number`).
+            Text(SongNameDecision.displayName(song.name, numberInShow: row.number))
                 .font(.custom("Inter-SemiBold", size: 16))
                 .tracking(-0.2)
                 .foregroundColor(.white.opacity(0.9))

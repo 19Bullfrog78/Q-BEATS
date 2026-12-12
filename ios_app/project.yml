@@ -23,8 +23,8 @@ targets:
         NSLocalNetworkUsageDescription: "Q-BEATS uses the local network to connect to Network MIDI sessions on other devices."
         ABLLinkStartStopSyncSupported: true
         ABLLinkPeerName: "Q-BEATS"
-        NSBluetoothAlwaysUsageDescription: "Q-BEATS richiede l'accesso al Bluetooth per connettere controller e tastiere MIDI Bluetooth LE."
-        NSBluetoothPeripheralUsageDescription: "Q-BEATS richiede l'accesso al Bluetooth per connettere controller e tastiere MIDI Bluetooth LE."
+        NSBluetoothAlwaysUsageDescription: "Q-BEATS uses Bluetooth to connect to MIDI pedals, controllers and keyboards."
+        NSBluetoothPeripheralUsageDescription: "Q-BEATS uses Bluetooth to connect to MIDI pedals, controllers and keyboards."
         NSBonjourServices:
           - "_apple-midi._tcp."
           - "_link-peers._tcp"

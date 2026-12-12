@@ -68,6 +68,15 @@ enum ShowResolution {
         return rows
     }
 
+    /// A458 (mandato A458, par. 2.7; seguito 1, 2.2) — i numeri di riga del dettaglio (`ShowDetailRow.number`) delle
+    /// canzoni che suonano, nell'ordine del runner: l'elemento k e' il numero della k-esima canzone che suona (quella di
+    /// `resolve(...).songs[k]`). Costruita su `detailRows` e `plays`: le righe sono le canzoni presenti in ordine, e fra
+    /// loro suonano, nello stesso ordine, le stesse di `resolve` (la stessa ricerca per id, la stessa regola `plays`).
+    /// Con la stessa canzone due volte nello show, ogni volta il suo numero.
+    static func playingRowNumbers(songIDs: [UUID], catalog: [Song]) -> [Int] {
+        detailRows(songIDs: songIDs, catalog: catalog).filter(\.plays).map(\.number)
+    }
+
     /// Le canzoni che non suonano in uno show: le mancanti piu' le presenti non ammesse.
     static func unavailableCount(songIDs: [UUID], catalog: [Song]) -> Int {
         songIDs.reduce(0) { count, id in

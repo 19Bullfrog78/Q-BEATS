@@ -248,7 +248,8 @@ struct ShowsListView: View {
                 // «(QBeatsStore.addSetlist ← QBeatsBackupManager:233)» non vale piu': l'import passa dal passo unico
                 // `importCatalog` (QBeatsBackupManager.swift → QBeatsStore.importCatalog → CatalogPersistence.performImport),
                 // e il nome resta senza controllo. «Untitled show» lo usa anche la conferma per eliminare lo show.
-                Text(show.name.isEmpty ? "Untitled show" : show.name)
+                // A458 (par. 2.5) — anche un nome di soli spazi e' «Untitled show» (Models/CatalogDeletion.swift).
+                Text(CatalogDeletion.showName(show))
                     .font(.custom("Inter-SemiBold", size: 16))
                     .tracking(-0.2)
                     .foregroundColor(.white)

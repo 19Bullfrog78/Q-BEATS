@@ -149,7 +149,7 @@ final class CatalogDeletionTests: XCTestCase {
         XCTAssertEqual(sagra.title, "Delete \u{201C}Sagra\u{201D}?")
         XCTAssertEqual(sagra.message, "Its songs stay.")
         XCTAssertEqual(CatalogDeletion.songPrompt(song: song(""), orderedShows: []).title,
-                       "Delete \u{201C}Untitled\u{201D}?")
+                       "Delete \u{201C}Untitled song\u{201D}?")
         XCTAssertEqual(CatalogDeletion.songPrompt(song: song(""), orderedShows: []).message, "Not in any show.")
     }
 
@@ -252,7 +252,7 @@ final class CatalogDeletionTests: XCTestCase {
         for value in [-1, 3, 5, Int.max, Int.min] {
             XCTAssertTrue(CountInChoice.showsNotValid(value), "\(value)")
         }
-        XCTAssertEqual(CountInChoice.notValid, "Count-in not valid")
+        XCTAssertEqual(CountInChoice.notValid, "Count-in not\u{00A0}valid")
     }
 
     // MARK: Le schede: la conferma e il rifiuto A3

@@ -287,7 +287,8 @@ struct QLiveShowsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 // «Untitled show» = fallback per name vuoto (specchio ShowsListView, 10° punto:
                 // raggiungibile via import/restore che non valida il nome).
-                Text(show.name.isEmpty ? "Untitled show" : show.name)
+                // A458 (par. 2.5) — anche un nome di soli spazi e' «Untitled show» (Models/CatalogDeletion.swift).
+                Text(CatalogDeletion.showName(show))
                     .font(.custom("Inter-SemiBold", size: 16))
                     .tracking(-0.2)
                     .foregroundColor(.white)
