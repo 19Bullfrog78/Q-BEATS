@@ -23,6 +23,10 @@ import Foundation
 // D6), la canzone in K. Per Direttore e Follower su V4 la testata senza il nome dello show e niente riga di stato
 // (BOX5 V54, decisione 5: «Per ora solo nel Solo: la riga di stato, 'Next' senza i due punti, il nome dello show in
 // testata»).
+// ⚠️ CORRETTO A461 (12/12/2026; mandato A461, par. 2.1; A1 di CD010). Qui sopra «se manca o è vuoto, il centro resta
+// vuoto, D6» non vale piu': uno show senza nome, o di soli spazi, in testata si chiama «Untitled show» (`showTitle`).
+// ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2). Qui sopra «non vale piu'» e' vero per uno show
+// che c'e' e ha il nome vuoto o di soli spazi. Un nome che manca (`nil`) vuol dire «nessuno show»: il centro resta vuoto.
 // ⚠️ A401 (10/10/2026) — SOLO REV20 (`DESIGN/QLive_Nav/2026-10-10_QLive-Player_G1-SOLO-REV20_390x844_1.html`):
 //  · punto 117: su V4 il nome dello show sta al centro della testata per i tre ruoli («Anche per Direttore e Follower
 //    al centro della testata va il nome dello show, nella veste del Solo»); la riga di stato resta del solo Solo («La
@@ -101,9 +105,16 @@ enum SoloScreenDecision {
     }
 
     /// Lo show in testata: come è scritto; se manca o è di soli spazi, vuoto (D6).
+    /// ⚠️ CORRETTO A461 (12/12/2026; mandato A461, par. 2.1; A1 di CD010, LIBRO, riga 2026-12-12). Qui sopra «se manca o è
+    /// di soli spazi, vuoto (D6)» non vale piu': si scrive «Untitled show». La regola e la scritta sono quelle delle liste
+    /// (`CatalogDeletion.showName`), una sola; un nome che manca conta come un nome vuoto.
+    /// ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2). Qui sopra «un nome che manca conta come un
+    /// nome vuoto» non vale piu'. `nil` non e' uno show senza nome: e' nessuno show (`QLiveSession.showName` e' `nil` solo
+    /// quando nessuno show e' installato), e non ha scritta: vuoto. «Untitled show» resta per uno show che c'e' e ha il nome
+    /// vuoto o di soli spazi.
     static func showTitle(_ showName: String?) -> String {
-        guard let showName, !SectionNameDecision.isBlank(showName) else { return "" }
-        return showName
+        guard let showName else { return "" }
+        return CatalogDeletion.showName(showName)
     }
 
     /// Lo schermo del Solo.
@@ -180,6 +191,11 @@ enum SoloScreenDecision {
     /// Il centro della testata a fine scaletta: il nome dello show, per i tre ruoli (A401, punto 117; fino ad A400
     /// lo show nel Solo e vuoto per Direttore e Follower). Il ruolo resta nella firma: i chiamanti lo passano già,
     /// e la regola resta per ruolo come quella della riga di stato qui sotto.
+    /// ⚠️ CORRETTO A461 (12/12/2026; mandato A461, par. 2.1; A1 di CD010). Qui sopra «il nome dello show» vale per uno show
+    /// che ha un nome: se manca, e' vuoto o di soli spazi, per i tre ruoli si scrive «Untitled show» (`showTitle`), non
+    /// piu' il vuoto.
+    /// ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2). Qui sopra «se manca» non vale piu': senza show
+    /// (`nil`) il centro resta vuoto; «Untitled show» e' per uno show col nome vuoto o di soli spazi.
     static func endShowHeaderTitle(role: PlayerRole, showName: String?) -> String {
         showTitle(showName)
     }

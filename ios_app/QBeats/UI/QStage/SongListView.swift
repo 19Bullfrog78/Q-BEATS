@@ -100,9 +100,9 @@ struct SongListView: View {
         .padding(.bottom, 12 * sf)
     }
 
+    // A461 (mandato A461, par. 2.2; A2 di CD010) — «16 songs», non piu' «16 songs in catalog» (Models/CatalogTotalText.swift).
     private var catalogSubtitle: String {
-        let n = store.songs.count
-        return "\(n) \(n == 1 ? "song" : "songs") in catalog"
+        CatalogTotalText.songs(store.songs.count)
     }
 
     // FAB "+" ambra: gradiente + glow, glifo scuro (mock CD).

@@ -133,8 +133,12 @@ final class SoloScreenDecisionTests: XCTestCase {
             XCTAssertEqual(SoloScreenDecision.endShowHeaderTitle(role: role, showName: "Milano Assago"), "Milano Assago",
                            "ruolo \(role.rawValue)")
             // Come sui veli: uno show senza nome, o di soli spazi, lascia il centro vuoto; il nome com'è scritto.
+            // ⚠️ CORRETTO A461 (12/12/2026; A1 di CD010): «lascia il centro vuoto» non vale piu', dice «Untitled show».
+            // ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2): questo per uno show che c'e';
+            // `nil` e' nessuno show, e il centro e' vuoto.
             XCTAssertEqual(SoloScreenDecision.endShowHeaderTitle(role: role, showName: nil), "", "ruolo \(role.rawValue)")
-            XCTAssertEqual(SoloScreenDecision.endShowHeaderTitle(role: role, showName: "   "), "", "ruolo \(role.rawValue)")
+            XCTAssertEqual(SoloScreenDecision.endShowHeaderTitle(role: role, showName: "   "), "Untitled show",
+                           "ruolo \(role.rawValue)")
             XCTAssertEqual(SoloScreenDecision.endShowHeaderTitle(role: role, showName: " Milano "), " Milano ",
                            "ruolo \(role.rawValue)")
         }
@@ -227,10 +231,14 @@ final class SoloScreenDecisionTests: XCTestCase {
 
     // MARK: - Il nome dello show in testata
 
+    // ⚠️ CORRETTO A461 (12/12/2026; A1 di CD010): il nome della prova («LeavesTheHeaderEmpty») e' storia e resta, perche'
+    // nessuna prova si toglie: uno show senza nome in testata dice «Untitled show».
+    // ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2): il nome della prova torna vero per `nil`
+    // (nessuno show, il centro vuoto); per un nome vuoto o di soli spazi resta storia.
     func testAMissingOrBlankShowNameLeavesTheHeaderEmpty() {
         XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), showName: nil).headerTitle, "")
-        XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), showName: "   ").headerTitle, "")
-        XCTAssertEqual(screen(.stopped, sectionIndex: 1, showName: "").headerTitle, "")
+        XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), showName: "   ").headerTitle, "Untitled show")
+        XCTAssertEqual(screen(.stopped, sectionIndex: 1, showName: "").headerTitle, "Untitled show")
         XCTAssertEqual(screen(.fineSetlist, showName: nil).headerTitle, "")
         XCTAssertEqual(screen(.standby(nextSongName: "Circuz"), showName: " Milano ").headerTitle, " Milano ", "come è scritto")
     }

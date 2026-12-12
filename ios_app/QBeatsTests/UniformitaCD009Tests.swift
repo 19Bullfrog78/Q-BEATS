@@ -51,7 +51,8 @@ final class UniformitaCD009Tests: XCTestCase {
             XCTAssertEqual(CatalogDeletion.showName(show(name)), "Untitled show", "\(name.debugDescription)")
             XCTAssertEqual(CatalogDeletion.showName(name), "Untitled show", "\(name.debugDescription)")
             // Dentro il player la testata dello show vuoto resta vuota (fuori da questo mandato, par. 7): non cambia.
-            XCTAssertEqual(SoloScreenDecision.showTitle(name), "", "\(name.debugDescription)")
+            // ⚠️ CORRETTO A461 (12/12/2026; A1 di CD010): qui sopra «resta vuota» non vale piu', dice «Untitled show».
+            XCTAssertEqual(SoloScreenDecision.showTitle(name), "Untitled show", "\(name.debugDescription)")
         }
         XCTAssertEqual(CatalogDeletion.showName(show("  a  ")), "  a  ")
         XCTAssertEqual(CatalogDeletion.showName("  a  "), "  a  ")

@@ -382,6 +382,18 @@ final class TextFitterRealFontTests: XCTestCase {
         }
     }
 
+    func testUntitledShowInTheHeaderIsWrittenWhole() {
+        // A461 (mandato A461, par. 7; A1 di CD010): lo show senza nome in testata, sui veli, su H e su V4. La larghezza a 24
+        // si stampa nel log della CI, per il referto. Il telefono lo guarda il collaudo.
+        let f = headerTitle("Untitled show")
+        print("[A461][CORETEXT] testata «Untitled show»: \(describe(f)); larghezza = \(String(format: "%.4f", f.lines[0].width))")
+        XCTAssertEqual(f.size, 24, describe(f))
+        XCTAssertEqual(texts(f), ["Untitled show"], describe(f))
+        XCTAssertFalse(f.truncated)
+        XCTAssertTrue(f.fits)
+        XCTAssertLessThanOrEqual(f.lines[0].width, 254, describe(f))
+    }
+
     func testTheTitlesThatDoNotFitAtSeventeenEndWithTheEllipsis() {
         // N3, N4 e N6: a 17, coi puntini alla fine (Mauro, 11/10: «alla fine»).
         let cases: [(title: String, shown: String)] = [

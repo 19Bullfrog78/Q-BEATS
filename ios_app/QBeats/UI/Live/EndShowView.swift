@@ -13,6 +13,9 @@ import SwiftUI
 // stessa `SoloHeaderView`, la stessa veste); se lo show non ha nome il centro resta vuoto (D6). La riga di stato
 // solo nel Solo (decisione 5: «Per ora solo nel Solo: la riga di stato [...]»). Fino ad A400 il centro della testata
 // era vuoto per Direttore e Follower: il 117 supera la decisione 5 per quel solo punto (LIBRO, riga 2026-10-10).
+// ⚠️ CORRETTO A461 SEGUITO 1 (12/12/2026; mandato del seguito 1, par. 2). Qui sopra «se lo show non ha nome il centro resta
+// vuoto (D6)» non vale piu': uno show che c'e' e non ha nome, o l'ha di soli spazi, si chiama «Untitled show» (A1 di CD010,
+// LIBRO, riga 2026-12-12); se non c'e' nessuno show il centro e' vuoto (`SoloScreenDecision.showTitle`).
 // «END SHOW» a 360 (`.p-es`: Inter 900 44, interlinea 1, spaziatura −0,02 em, bianco pieno, centrato; la linea di
 // base come nel modello di riga del pezzo del testo). «Back to Shows» in fondo (`.p-bs`: dal basso 50, margini 45,
 // alto 64, raggio 20, filo interno 2 bianco .42, senza fondo; freccia `M19 12H5M11 6l-6 6 6 6` in `.ic`, 24, tratto

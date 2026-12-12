@@ -107,26 +107,28 @@ struct ShowsListView: View {
     // MARK: - Header (.scrhead §CSS)
 
     private var scrhead: some View {
-        HStack(alignment: .firstTextBaseline) {
+        // A461 (mandato A461, par. 2.2; A2 di CD010) — il totale sta sotto il titolo, nella veste di Songs
+        // (SongListView.titleBlock a sf = 1), non piu' di lato nella riga del titolo.
+        VStack(alignment: .leading, spacing: 3) {
             Text("Shows")
                 .font(.custom("Inter-ExtraBold", size: 29))
                 .tracking(-0.6)
                 .foregroundColor(.white)
-            Spacer(minLength: 0)
             Text(showCountLabel)
-                .font(.jbMono(.regular, size: 11))
-                .tracking(0.4)
+                .font(.jbMono(.medium, size: 12))
+                .tracking(0.5)
                 .foregroundColor(QStageTheme.text2)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
         .padding(.horizontal, 18)
         .padding(.bottom, 12)
     }
 
     // .cnt (§CSS) = conteggio TOTALE degli show (non del filtrato). Plurale Q12.
+    // A461 (par. 2.2) — il testo, lo stesso di prima, viene dalla regola delle due testate (Models/CatalogTotalText.swift).
     private var showCountLabel: String {
-        let n = store.setlists.count
-        return n == 1 ? "1 show" : "\(n) shows"
+        CatalogTotalText.shows(store.setlists.count)
     }
 
     // MARK: - Search row (.searchrow / .search / .sortbtn §CSS) — omessa nell'empty (punto 5)
