@@ -55,6 +55,24 @@ enum CatalogText {
     // I tasti della conferma (CD006 §3 voce 5; CD008 §2.1 e §2.2 b)
     static let deleteButton = "Delete"
     static let cancelButton = "Cancel"
+
+    // A462 (13/12/2026; mandato A462, par. 2.6) — il file da fuori che non si apre. TESTO firmato: il titolo e il
+    // messaggio di 6.3 sono di CD006 _3, §3 (29/11); B1 e B2 sono di CD011 §3 e §6 (DECISIONI_MAURO_2026-12-12_SERA, par.
+    // 1: «151 A», «2. ok»). Il messaggio di B1 e' `endShowFirstMessage`, qui sopra (CD008 _2, A3).
+    static let cantOpenFileTitle = "Can't open this file"
+    // B2 — un secondo backup col foglio dell'import gia' aperto
+    static let anotherBackupOpenMessage = "Another backup is already open."
+    // 6.3 (B3) — il file non si legge, o non e' un backup
+    static let notABackupMessage = "It's not a Q-BEATS backup, or it's damaged. Nothing changed."
+
+    // A462 (mandato A462, par. 2.4) — impostazioni o pedale tornati di fabbrica. TESTO CD006 _3, §3, 6.6, firmato da
+    // Mauro il 29/11: un avviso solo, con tre varianti.
+    static let settingsResetTitle = "Settings reset"
+    static let settingsResetMessage = "Your settings couldn't be read. Defaults are back."
+    static let pedalResetTitle = "Pedal reset"
+    static let pedalResetMessage = "Your pedal setup couldn't be read."
+    static let settingsAndPedalResetTitle = "Settings and pedal reset"
+    static let settingsAndPedalResetMessage = "They couldn't be read. Defaults are back."
 }
 
 /// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate
@@ -118,6 +136,25 @@ enum CatalogAlertKind: String, Sendable {
     /// li porta l'avviso in fila (`CatalogAlertItem.deletion`), non il tipo; qui restano vuoti e non vanno mai a schermo da
     /// soli (`CatalogAlertQueue.enqueue` non mette in fila questo tipo, lo fa solo `enqueueDeletion`).
     case deleteConfirm = "conferma"
+    // A462 (mandato A462, par. 2.6 e 2.8) — il file da fuori che non si apre: tre tipi nuovi della scheda di oggi, nessuna
+    // forma nuova. Rispondono a un gesto del musicista: non stanno nella fila, vanno a schermo subito (`isImmediate`).
+    case fileShowOpen = "B1"      // uno show e' aperto in Q-Live
+    case fileBackupOpen = "B2"    // il foglio dell'import e' gia' aperto
+    case fileUnreadable = "6.3"   // il file non si legge, o non e' un backup
+    // A462 (mandato A462, par. 2.4) — 6.6: impostazioni o pedale tornati di fabbrica. Nella fila, all'avvio, una volta.
+    case settingsReset = "6.6-impostazioni"
+    case pedalReset = "6.6-pedale"
+    case settingsAndPedalReset = "6.6-impostazioni-e-pedale"
+
+    /// A462 (mandato A462, par. 2.6; decisione del referee del 13/12, D5) — B1, B2 e 6.3 sono eccezioni alla fila: vanno a
+    /// schermo subito, sopra il player, sopra il foglio aperto, sopra Q-Live (`CatalogAlertQueue.showImmediately`).
+    var isImmediate: Bool {
+        switch self {
+        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return true
+        case .l1, .l2, .r1, .r2, .s1, .testData, .notDeleted, .deleteConfirm,
+             .settingsReset, .pedalReset, .settingsAndPedalReset: return false
+        }
+    }
 
     var title: String {
         switch self {
@@ -127,6 +164,10 @@ enum CatalogAlertKind: String, Sendable {
         case .s1: return CatalogText.changesNotSavedTitle
         case .notDeleted: return CatalogText.notDeletedTitle
         case .deleteConfirm: return ""
+        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return CatalogText.cantOpenFileTitle
+        case .settingsReset: return CatalogText.settingsResetTitle
+        case .pedalReset: return CatalogText.pedalResetTitle
+        case .settingsAndPedalReset: return CatalogText.settingsAndPedalResetTitle
         }
     }
 
@@ -140,14 +181,21 @@ enum CatalogAlertKind: String, Sendable {
         case .testData: return CatalogText.testDataMessage
         case .notDeleted: return CatalogText.endShowFirstMessage
         case .deleteConfirm: return ""
+        case .fileShowOpen: return CatalogText.endShowFirstMessage
+        case .fileBackupOpen: return CatalogText.anotherBackupOpenMessage
+        case .fileUnreadable: return CatalogText.notABackupMessage
+        case .settingsReset: return CatalogText.settingsResetMessage
+        case .pedalReset: return CatalogText.pedalResetMessage
+        case .settingsAndPedalReset: return CatalogText.settingsAndPedalResetMessage
         }
     }
 
     /// CD006 _3, §2, «Le icone»: triangolo ambra per l'attenzione, divieto rosso per quello che non e' stato fatto.
+    /// A462: B1, B2 e 6.3 il divieto rosso (CD011 §3); 6.6 il triangolo ambra, in tutte e tre le varianti (CD006 _3, 6.6).
     var icon: AlertCardIcon {
         switch self {
-        case .l1, .l2, .s1: return .attention
-        case .r1, .r2, .testData, .notDeleted: return .refused
+        case .l1, .l2, .s1, .settingsReset, .pedalReset, .settingsAndPedalReset: return .attention
+        case .r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileBackupOpen, .fileUnreadable: return .refused
         case .deleteConfirm: return .delete
         }
     }
@@ -156,7 +204,9 @@ enum CatalogAlertKind: String, Sendable {
     /// le sue due strade (mandato A448, par. 2.7).
     var actions: [CatalogAlertAction] {
         switch self {
-        case .l1, .l2, .r1, .r2, .s1, .notDeleted: return [.ok]
+        case .l1, .l2, .r1, .r2, .s1, .notDeleted,
+             .fileShowOpen, .fileBackupOpen, .fileUnreadable,
+             .settingsReset, .pedalReset, .settingsAndPedalReset: return [.ok]
         case .testData: return [.backToMyData, .ok]
         case .deleteConfirm: return [.delete, .cancel]
         }
@@ -227,6 +277,17 @@ enum CatalogAlertChoice {
         case .rifiutato(.basiNonCaricate), .rifiutato(.scalettaAssente): return nil
         }
     }
+
+    /// A462 (mandato A462, par. 2.4) — 6.6 all'avvio: un avviso solo, con tre varianti, cosi' non ne arrivano due di
+    /// fila (CD006 _3, 6.6); nil se niente e' tornato di fabbrica.
+    static func forStartupReset(settings: Bool, pedal: Bool) -> CatalogAlertKind? {
+        switch (settings, pedal) {
+        case (true, true): return .settingsAndPedalReset
+        case (true, false): return .settingsReset
+        case (false, true): return .pedalReset
+        case (false, false): return nil
+        }
+    }
 }
 
 // MARK: - La fila
@@ -244,8 +305,25 @@ final class CatalogAlertQueue: ObservableObject {
     @Published private(set) var isLoadBusy = false
     @Published private(set) var isImportSheetOpen = false
     @Published private(set) var isInQLive = false
+    /// A462 (mandato A462, par. 2.6) — l'avviso che non sta in fila (B1, B2, 6.3): a schermo subito, anche col foglio
+    /// dell'import aperto, in Q-Live e con un tentativo in corso. nil = nessuno.
+    @Published private(set) var immediate: CatalogAlertItem?
+    /// A462 — l'avviso della fila che era a schermo quando e' arrivato quello fuori fila: resta «a schermo» per le
+    /// regole della fila (non esce come un avviso non visto) e torna dopo «OK» (nota 9 del verificatore di A462).
+    private var coveredID: UUID?
 
-    init() {}
+    /// L'avviso della fila che e' a schermo, anche se in questo momento e' coperto dalla scheda fuori fila.
+    private var onScreenQueueID: UUID? {
+        immediate == nil ? visible?.id : coveredID
+    }
+
+    /// A462 (mandato A462, par. 2.4) — chi e' tornato di fabbrica in questo avvio: la fila lo prende alla fine del
+    /// caricamento. L'app passa quello di tutti (`.shared`); il banco il suo.
+    private let startupResets: StartupResetNotice
+
+    init(startupResets: StartupResetNotice = .shared) {
+        self.startupResets = startupResets
+    }
 
     /// Se un avviso nuovo si puo' mettere a schermo.
     var canShow: Bool { !isLoadBusy && !isImportSheetOpen && !isInQLive }
@@ -272,8 +350,22 @@ final class CatalogAlertQueue: ObservableObject {
     func enqueue(_ kind: CatalogAlertKind) {
         // A456: la conferma di una cancellazione entra solo con i suoi testi, da `enqueueDeletion`.
         guard kind != .deleteConfirm else { return }
+        // A462: B1, B2 e 6.3 non entrano nella fila: vanno a schermo da `showImmediately`.
+        guard !kind.isImmediate else { return }
         if items.last?.kind == kind { return }
         items.append(CatalogAlertItem(id: UUID(), kind: kind))
+        refresh()
+    }
+
+    /// A462 (mandato A462, par. 2.6; decisione del referee del 13/12) — B1, B2 e 6.3: a schermo subito. Non aspettano la
+    /// fila e non tolgono niente dalla fila: un avviso della fila gia' a schermo torna dopo «OK». Uno uguale a quello gia'
+    /// a schermo non si rimette; uno diverso prende il suo posto (la risposta vale per l'ultimo gesto). Un tipo che non
+    /// e' fra i tre non fa niente.
+    func showImmediately(_ kind: CatalogAlertKind) {
+        guard kind.isImmediate else { return }
+        if immediate?.kind == kind { return }
+        if immediate == nil { coveredID = visible?.id }
+        immediate = CatalogAlertItem(id: UUID(), kind: kind)
         refresh()
     }
 
@@ -287,6 +379,8 @@ final class CatalogAlertQueue: ObservableObject {
 
     /// L'azione del tasto «OK»: toglie dalla fila l'avviso che era a schermo, col suo identificativo.
     func confirm(_ id: UUID) {
+        // A462: «OK» sull'avviso fuori fila lo toglie; la fila resta com'era.
+        if immediate?.id == id { immediate = nil }
         items.removeAll { $0.id == id }
         refresh()
     }
@@ -298,21 +392,43 @@ final class CatalogAlertQueue: ObservableObject {
     /// dallo schermo anche l'avviso gia' mostrato (A443, 2.8); un avviso gia' a schermo e ancora in fila resta, anche
     /// con un tentativo in corso; un avviso nuovo va a schermo solo se non c'e' un tentativo in corso o in arrivo.
     /// Un avviso tolto dal foglio o da Q-Live non e' piu' a schermo: quando torna, ci torna come un avviso nuovo.
+    /// A462 (mandato A462, par. 2.6): l'avviso fuori fila (B1, B2, 6.3) viene prima di tutto, anche col foglio aperto e in
+    /// Q-Live; quando esce («OK»), valgono di nuovo le regole di prima, e un avviso della fila torna a schermo come un
+    /// avviso nuovo.
     private func refresh() {
         let next: CatalogAlertItem?
-        if isImportSheetOpen || isInQLive {
+        if let immediate {
+            next = immediate
+        } else if isImportSheetOpen || isInQLive {
             next = nil
-        } else if let shown = visible, items.contains(where: { $0.id == shown.id }) {
+            coveredID = nil
+        } else if let shownID = coveredID ?? visible?.id, let shown = items.first(where: { $0.id == shownID }) {
+            // A462: senza scheda fuori fila e' la regola di prima (l'avviso gia' a schermo e ancora in fila resta); dopo
+            // «OK» sulla scheda fuori fila, l'avviso che era a schermo sotto di lei torna, anche con un tentativo in corso.
             next = shown
+            coveredID = nil
         } else {
             next = isLoadBusy ? nil : items.first
+            coveredID = nil
         }
         if next != visible { visible = next }
     }
 
     /// La fine di un caricamento o di un nuovo tentativo.
+    /// A462 (mandato A462, par. 2.4; CD006 _3, 139): dopo L1 o L2, 6.6, se in questo avvio impostazioni o pedale sono
+    /// tornati di fabbrica. Il ricordo si prende una volta sola (`StartupResetNotice.takeReset`): l'avviso arriva una
+    /// volta. L'ordine: L1 oppure L2, poi 6.6, uno alla volta.
     func receiveLoad(mode: CatalogWriteMode, isRetry: Bool) {
         defer { refresh() }
+        receiveLoadMode(mode, isRetry: isRetry)
+        let reset = startupResets.takeReset()
+        if let kind = CatalogAlertChoice.forStartupReset(settings: reset.settings, pedal: reset.pedal) {
+            enqueue(kind)
+        }
+    }
+
+    /// L1 e L2 alla fine di un caricamento o di un nuovo tentativo (il corpo di `receiveLoad` di prima di A462).
+    private func receiveLoadMode(_ mode: CatalogWriteMode, isRetry: Bool) {
         guard isRetry else {
             if let kind = CatalogAlertChoice.forLoad(mode: mode) { enqueue(kind) }
             return
@@ -332,7 +448,7 @@ final class CatalogAlertQueue: ObservableObject {
     /// niente L1 va in fila, salvo uno gia' in fila. Con senza-basi niente di nuovo (L2 nasce solo all'avvio).
     func receiveReturnToRealData(mode: CatalogWriteMode) {
         defer { refresh() }
-        let shownID = visible?.id
+        let shownID = onScreenQueueID
         items.removeAll { $0.kind == .testData && $0.id != shownID }
         if mode == .niente && !items.contains(where: { $0.kind == .l1 }) {
             items.append(CatalogAlertItem(id: UUID(), kind: .l1))
@@ -343,7 +459,7 @@ final class CatalogAlertQueue: ObservableObject {
     func receive(_ response: CatalogGateResponse, origin: CatalogChangeOrigin) {
         defer { refresh() }
         if response == .salvato {
-            let shownID = visible?.id
+            let shownID = onScreenQueueID
             items.removeAll { $0.kind == .s1 && $0.id != shownID }
         }
         if let kind = CatalogAlertChoice.forGate(response, origin: origin) {

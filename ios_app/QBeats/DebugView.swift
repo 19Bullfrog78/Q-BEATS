@@ -47,6 +47,13 @@ struct DebugView: View {
     // file), a vita di processo, e non si perde chiudendo il Debug.
     @State private var benchPending: CatalogTestBenchAction? = nil
     @ObservedObject private var benchLog = CatalogTestBenchLog.shared
+    // --- A462 (mandato A462, par. 2.9 b) — il banco di prova di 6.6 (Models/SavedStateTestBench.swift) ---
+    @State private var savedBenchSnapshot = SavedStateTestBench.snapshot(UserDefaults.standard)
+    @State private var savedBenchPending: SavedStateBenchAction? = nil
+    @State private var savedBenchResult: String? = nil
+    // --- A462 SEGUITO-1 (14/12/2026, par. 3) — il banco «BASI SUL TELEFONO» (Models/PhoneBaseBench.swift) ---
+    @State private var basesBenchReport: PhoneBaseReport? = nil
+    @State private var basesBenchBusy = false
 
     // --- Registro esportato dall'app (A402) ---
     // «Esporta registro»: l'app rilegge le proprie righe di registro (`DebugLogExporter`, `OSLogStore`) e le salva
@@ -160,6 +167,69 @@ struct DebugView: View {
         }
     }
 
+    // MARK: - A462 (mandato A462, par. 2.9 b) — il banco di prova di 6.6
+
+    /// «Aggiorna stato» e «Metti da parte» partono al tocco; i tasti che rompono e quello che rimette chiedono la conferma.
+    private func savedBenchButton(_ action: SavedStateBenchAction) -> some View {
+        Button(SavedStateTestBench.name(action)) {
+            if SavedStateTestBench.needsConfirmation(action) {
+                savedBenchPending = action
+            } else {
+                runSavedBench(action)
+            }
+        }
+        .disabled(!SavedStateTestBench.isEnabled(action, savedBenchSnapshot))
+    }
+
+    private var savedBenchConfirmShown: Binding<Bool> {
+        Binding(get: { savedBenchPending != nil }, set: { if !$0 { savedBenchPending = nil } })
+    }
+
+    /// L'azione, sul filo principale (poche chiavi di UserDefaults); l'esito e lo stato tornano a schermo; una riga di
+    /// registro per ogni azione che non e' «Aggiorna stato». Dopo «Rimetti» le impostazioni e la mappa rimesse entrano
+    /// anche nel motore (se no il prossimo cambio di volume salverebbe sopra quelle di fabbrica che ha in memoria).
+    private func runSavedBench(_ action: SavedStateBenchAction) {
+        let outcome = SavedStateTestBench.perform(action, in: UserDefaults.standard)
+        if action == .restore, outcome.done {
+            audioEngine.appSettings = AppSettings.load()
+            audioEngine.midiLearnStore = MIDILearnStore.load()
+        }
+        savedBenchSnapshot = SavedStateTestBench.snapshot(UserDefaults.standard)
+        guard action != .refresh else { return }
+        savedBenchResult = outcome.text
+        os_log("[Q-BEATS][PROVA-A462] azione:%{public}@ fatto:%d testo:%{public}@",
+               log: .default, type: .default, SavedStateTestBench.code(action), outcome.done ? 1 : 0, outcome.text)
+    }
+
+    // MARK: - A462 SEGUITO-1 (par. 3) — il banco «BASI SUL TELEFONO»: legge e basta
+
+    private var basesBenchText: String {
+        if let report = basesBenchReport { return PhoneBaseBench.statusText(report) }
+        return "Tocca «Aggiorna» per leggere la cartella delle basi."
+    }
+
+    /// Aspetta il caricamento, prende canzoni e cartella sul filo principale; la lettura della cartella, il confronto e
+    /// le righe di registro girano fuori dal filo principale; lo stato torna qui.
+    private func runBasesBench() {
+        guard !basesBenchBusy else { return }
+        basesBenchBusy = true
+        Task { @MainActor in
+            await QBeatsStore.shared.waitUntilLoaded()
+            let songs = PhoneBaseBench.songs(QBeatsStore.shared.songs)
+            let testDataLoaded = QBeatsStore.shared.testData.isLoaded
+            let folder = QBeatsStore.shared.backtracksFolderURL
+            basesBenchReport = await Task.detached(priority: .utility) { () -> PhoneBaseReport in
+                let report = PhoneBaseBench.report(folder: PhoneBaseFiles.readFolder(folder), songs: songs,
+                                                   testDataLoaded: testDataLoaded)
+                for line in PhoneBaseBench.logLines(report) {
+                    os_log("%{public}@", log: .default, type: .default, line)
+                }
+                return report
+            }.value
+            basesBenchBusy = false
+        }
+    }
+
     private func doLogExport() {
         guard !logExportBusy else { return }
         logExportBusy = true
@@ -217,6 +287,10 @@ struct DebugView: View {
     var body: some View {
         NavigationStack {
             List {
+                // A462 (mandato A462, par. 2.9 a) — il file da fuori arrivato con la pagina del Debug aperta: la riga.
+                DebugFileNotOpenedNote()
+                    .listRowInsets(EdgeInsets())
+
                 // --- REGISTRO ESPORTATO DALL'APP (A402) ---
                 SwiftUI.Section("Registro (TEST)") {
                     Button(action: { doLogExport() }) {
@@ -299,6 +373,43 @@ struct DebugView: View {
                     Button("Annulla", role: .cancel) { CatalogTestBenchLog.shared.recordCancel(action) }
                 } message: { action in
                     Text(CatalogTestBenchLog.what(action))
+                }
+
+                // --- A462 (mandato A462, par. 2.9 b) — PROVA DI 6.6: IMPOSTAZIONI E PEDALE (solo DEBUG) ---
+                // Mette da parte impostazioni e mappa del pedale sotto chiavi di prova, rompe le une o l'altra, le rimette
+                // dalla copia. Dopo «Rompi…» si chiude Q-BEATS dal multitasking e si riapre: atteso l'avviso 6.6.
+                SwiftUI.Section("PROVA A462 · IMPOSTAZIONI E PEDALE") {
+                    Text(SavedStateTestBench.statusText(savedBenchSnapshot))
+                        .font(.system(.caption2, design: .monospaced))
+                    savedBenchButton(.refresh)
+                    savedBenchButton(.setAside)
+                    savedBenchButton(.breakSettings)
+                    savedBenchButton(.breakPedal)
+                    savedBenchButton(.restore)
+                    if let result = savedBenchResult {
+                        Text(result).font(.caption)
+                    }
+                }
+                .onAppear { runSavedBench(.refresh) }
+                .confirmationDialog(savedBenchPending.map(SavedStateTestBench.name) ?? "",
+                                    isPresented: savedBenchConfirmShown, titleVisibility: .visible,
+                                    presenting: savedBenchPending) { action in
+                    Button(SavedStateTestBench.name(action), role: .destructive) { runSavedBench(action) }
+                    Button("Annulla", role: .cancel) {
+                        os_log("[Q-BEATS][PROVA-A462] annullato azione:%{public}@",
+                               log: .default, type: .default, SavedStateTestBench.code(action))
+                    }
+                } message: { action in
+                    Text(SavedStateTestBench.what(action))
+                }
+
+                // --- A462 SEGUITO-1 (par. 3) — PROVA: LE BASI SUL TELEFONO (solo DEBUG) ---
+                // Per ogni canzone con una base dice se il suo file c'e'; elenca i file che nessuna canzone nomina.
+                SwiftUI.Section("PROVA A462 · BASI SUL TELEFONO") {
+                    Text(basesBenchText)
+                        .font(.system(.caption2, design: .monospaced))
+                    Button("Aggiorna") { runBasesBench() }
+                        .disabled(basesBenchBusy)
                 }
 
                 // --- INFO HARDWARE ---
@@ -1503,6 +1614,53 @@ final class CatalogTestBenchLog: ObservableObject {
         case .breakFile(.backtracksBroken): return "backtracks.json diventa un file con un JSON non valido."
         case .restore: return "Le modifiche fatte durante la prova si perdono."
         case .removeCopy: return "Si toglie la copia \(CatalogTestBench.copyFolderName); i file di adesso restano."
+        }
+    }
+}
+
+/// A462 · FASE 1, MANDATO 6, PARTE A (13/12/2026; mandato A462, par. 2.9 a) — solo nelle build DEBUG: «la pagina del Debug
+/// e' aperta» (la copertura di UI/HomeRootView.swift, con tutto quello che si apre da li'), nel modo di
+/// `ImportSheetPresence` (QBeatsApp.swift). Con la pagina aperta un file `.qbeats` arrivato da fuori non si apre e non va
+/// in coda dietro la pagina (prova del 13/12: il foglio dell'import compariva ~20 minuti dopo, all'uscita dal Debug):
+/// `QBeatsApp` lo legge prima di leggere il file, e alza la riga. La riga cade quando la pagina si chiude. Solo sul filo
+/// principale.
+final class DebugPagePresence: ObservableObject {
+    static let shared = DebugPagePresence()
+
+    /// La riga, in italiano come le altre del Debug (decisione del referee: il Debug e' uno strumento di prova).
+    static let fileNotOpenedText = "File da fuori non aperto: chiudi il Debug e riaprilo."
+
+    @Published private(set) var isOpen = false
+    @Published private(set) var fileNotOpened = false
+
+    private init() {}
+
+    /// Lo scrive la Home, col valore nuovo di `showDebug`.
+    func setOpen(_ open: Bool) {
+        isOpen = open
+        if !open { fileNotOpened = false }
+    }
+
+    /// Un file da fuori e' arrivato con la pagina aperta e non e' stato aperto.
+    func noteFileNotOpened() {
+        fileNotOpened = true
+    }
+}
+
+/// A462 (par. 2.9 a) — la riga «File da fuori non aperto: chiudi il Debug e riaprilo.»: si vede solo finche' il segno e'
+/// alto. La mostrano la copertura del Debug (UI/HomeRootView.swift, in fondo) e la lista del Debug (in testa).
+struct DebugFileNotOpenedNote: View {
+    @ObservedObject private var page = DebugPagePresence.shared
+
+    var body: some View {
+        if page.fileNotOpened {
+            Text(DebugPagePresence.fileNotOpenedText)
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundColor(.black)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(Color.yellow)
         }
     }
 }

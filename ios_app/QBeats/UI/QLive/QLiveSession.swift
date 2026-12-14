@@ -530,6 +530,10 @@ final class QLiveSession: ObservableObject {
     ///    «Installa e basta» resta vero per l'audio: non avvia, non arma.
     func install(_ newRunner: SetlistRunner, showName: String, songRowNumbers: [Int], audioEngine: AudioEngine) {
         runner = newRunner
+        // A462 (mandato A462, par. 2.6) — il segno «show aperto» per chi sta fuori dalla stanza (`QLiveShowPresence`, in
+        // fondo a questo file): si alza qui, dove il runner entra nello slot. Solo il segno: nessuna scrittura nella
+        // macchina a stati.
+        QLiveShowPresence.shared.showOpened(in: self)
         // SOLO-G1-PEZZO-1-M1 · A394 — lo show ha un nome e un ricordo nuovo dei collegati. Il ricordo
         // riparte da zero, prende subito la lettura di adesso (gli specchi del motore, su main) e poi
         // segue gli specchi finché la stanza vive (iscrizione idempotente: al secondo show nella
@@ -638,6 +642,8 @@ final class QLiveSession: ObservableObject {
     func endShow(audioEngine: AudioEngine) {
         audioEngine.stop()
         runner = nil
+        // A462 (mandato A462, par. 2.6) — il segno «show aperto» si abbassa qui, dove lo slot si svuota.
+        QLiveShowPresence.shared.showClosed(in: self)
         // SOLO-G1-PEZZO-1-M1 · A394 — lo show finisce: via il nome e il ricordo dei collegati.
         os_log("[Q-BEATS][SOLO-M1][STANZA] show chiuso nome:%{public}@ - ricordo azzerato",
                log: .default, type: .default, showName ?? "nil")
@@ -655,5 +661,39 @@ final class QLiveSession: ObservableObject {
         // A386 · FASE B2A (2D) — END SHOW chiude lo show: la macchina del Follower si azzera
         // (`reset`, Q12), dopo lo stop e a slot già vuoto.
         audioEngine.followerReset(reason: "end-show")
+    }
+}
+
+/// A462 · FASE 1, MANDATO 6, PARTE A (13/12/2026; mandato A462, par. 2.6) — «uno show e' aperto in Q-Live», in sola
+/// lettura per chi sta fuori dalla stanza: lo legge `QBeatsApp.onOpenURL`, che la stanza (`roomSession.runner`) non la
+/// vede. Nel modo di `ImportSheetPresence` (QBeatsApp.swift): un oggetto solo, scritto negli stessi punti in cui oggi lo
+/// show si apre e si chiude, `QLiveSession.install` e `QLiveSession.endShow`. Non tiene una copia dello stato: tiene la
+/// stanza che ha aperto lo show, senza trattenerla in vita (`weak`), e risponde leggendo il suo runner. Cosi' il terzo
+/// punto in cui uno show si chiude, l'uscita da Q-Live senza END SHOW (UI/AppRootView.swift: la stanza muore col cambio
+/// di schermata), non ha bisogno di una scrittura: una stanza che non c'e' piu' non ha uno show aperto. Chi legge
+/// aggiunge un secondo segno, la schermata (`ExternalFileDecision.block`: fuori da Q-Live nessuno show e' aperto), perche'
+/// che SwiftUI rilasci la stanza subito al cambio di schermata e' non misurato. Solo sul filo principale.
+@MainActor
+final class QLiveShowPresence {
+    static let shared = QLiveShowPresence()
+
+    private weak var room: QLiveSession?
+
+    private init() {}
+
+    /// Vero se la stanza che ha aperto lo show e' viva e ha ancora il runner nello slot.
+    var isShowOpen: Bool {
+        room?.runner != nil
+    }
+
+    func showOpened(in room: QLiveSession) {
+        self.room = room
+        os_log("[Q-BEATS][SHOW-APERTO] segno alzato (install)", log: .default, type: .default)
+    }
+
+    func showClosed(in room: QLiveSession) {
+        guard self.room === room else { return }
+        self.room = nil
+        os_log("[Q-BEATS][SHOW-APERTO] segno abbassato (end-show)", log: .default, type: .default)
     }
 }

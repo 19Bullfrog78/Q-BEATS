@@ -53,6 +53,9 @@ enum AdmissibilityText {
             let r = SectionAdmissibility.swingRange
             let lo = r.lowerBound * 100, hi = r.upperBound * 100
             return "Swing \(outsideValue(swingRatio * 100, range: lo...hi))% \(dot) allowed \(plain(lo))\(rangeDash)\(plain(hi))%"
+        case .accents:
+            // A462 — una riga sola per i valori e per la lunghezza, senza numeri e senza «allowed» (CD011 §2.3).
+            return accentsNotValid
         }
     }
 
@@ -144,6 +147,16 @@ enum AdmissibilityText {
     /// Al posto delle caselle degli accenti, col metro fuori dai limiti (CD007 _2 §2.3).
     static let pickAMeter = "Pick a meter to see the accents."
 
+    // A462 (13/12/2026; mandato A462, par. 2.5) — TESTO CD011, §2.3 e §6, firmato da Mauro il 12/12 sera
+    // (DECISIONI_MAURO_2026-12-12_SERA, par. 1: «150 A», «2. ok»). «Accents not valid»: nel risultato dell'import, nella
+    // lista di Q-Stage («Unavailable: Accents not valid»), nella testata dell'editor («Chorus · Accents not valid») e
+    // nell'editor della sezione, al posto delle caselle. «not valid» non si spezza (CD011 §2.3; CD009 _2, B6): fra «not»
+    // e «valid» c'e' U+00A0 NO-BREAK SPACE, come in «Count-in not valid» (`CountInChoice.notValid`, con la sua fonte);
+    // se la riga va a capo, va a capo dopo «Accents». A schermo le lettere sono le stesse.
+    static let accentsNotValid = "Accents not\u{00A0}valid"
+    /// Il tasto dell'editor della sezione, al posto delle caselle (CD011 §2.3, 150 A).
+    static let resetAccents = "Reset accents"
+
     /// Il nome del campo, come nell'editor e nelle righe (CD006 _3, §2 regola 4): BPM, Meter, Repeat, Subdivision, Swing.
     static func fieldName(_ field: AdmissibleField) -> String {
         switch field {
@@ -152,6 +165,7 @@ enum AdmissibilityText {
         case .repetitions: return "Repeat"
         case .subdivision: return "Subdivision"
         case .swing: return "Swing"
+        case .accents: return "Accents"   // A462 — il sesto nome dei campi (CD011 §2.3)
         }
     }
 
@@ -178,6 +192,10 @@ enum AdmissibilityText {
             return repetitions.magnitude > UInt(longestWrittenInteger)
         case .subdivision(let multiplier):
             return UInt32(multiplier) > longestWrittenInteger
+        case .accents:
+            // A462 — gli accenti non hanno un numero da scrivere: la riga e' gia' «Accents not valid», senza « · allowed»,
+            // e `screenLine` la rende com'e'.
+            return true
         }
     }
 

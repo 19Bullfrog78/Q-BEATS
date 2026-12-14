@@ -6,10 +6,18 @@ import XCTest
 
 final class SectionAdmissibilityTests: XCTestCase {
 
+    // A462 (13/12/2026; mandato A462, par. 2.5 e 4) — gli accenti sono il sesto campo dell'ammissibile: una sezione e'
+    // ammessa solo con tanti accenti quanti i battiti. Prima questo aiuto dava sempre [2, 1, 1, 1], anche col metro 1 e
+    // col metro 16 (`testMeterBounds`, che li vuole ammessi): ora da' un accento e poi battiti, della lunghezza del
+    // metro, quando il metro e' dentro i limiti; col metro fuori resta [2, 1, 1, 1] (D1: conta solo il metro). Con 4
+    // battiti il motivo e' quello di prima.
     private func sec(name: String = "Verse", bpm: Double = 120, bpb: UInt32 = 4, unit: UInt32 = 4, reps: Int = 4,
                      subdiv: UInt8 = 1, swing: Double = 0.5) -> SongSection {
-        SongSection(name: name, bpm: bpm, beatsPerBar: bpb, beatUnit: unit, repetitions: reps, notes: "",
-                    accentPattern: [2, 1, 1, 1], subdivisionMultiplier: subdiv, swingRatio: swing)
+        let accents: [UInt8] = SectionAdmissibility.isAdmissibleBeatsPerBar(bpb)
+            ? [2] + Array(repeating: 1, count: Int(bpb) - 1)
+            : [2, 1, 1, 1]
+        return SongSection(name: name, bpm: bpm, beatsPerBar: bpb, beatUnit: unit, repetitions: reps, notes: "",
+                           accentPattern: accents, subdivisionMultiplier: subdiv, swingRatio: swing)
     }
 
     private func song(_ name: String, _ sections: [SongSection]) -> Song {

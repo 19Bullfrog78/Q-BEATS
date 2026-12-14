@@ -201,8 +201,23 @@ struct ImportView: View {
                             .foregroundColor(QStageTheme.amber)
                     }
                 }
-                if result.settingsImported {
-                    Label("Settings imported", systemImage: "gearshape.fill")
+                // A462 (13/12/2026; mandato A462, par. 2.3; CD006 _3, 6.5, firmato il 29/11) — la riga delle impostazioni:
+                // «Settings imported» (tutti i campi validi), «Settings imported · 2 not valid, skipped» (il numero dei
+                // campi saltati), «Settings not imported: not valid» (nessuno valido, o il file illeggibile). L'icona di
+                // oggi (la rotella); la riga e' ambra solo se qualcosa e' saltato. Prima la riga c'era solo se le
+                // impostazioni erano entrate, sempre con «Settings imported».
+                if let settingsLine = result.settingsLine {
+                    if settingsLine.isAmber {
+                        Label {
+                            Text(settingsLine.text)
+                                .foregroundColor(QStageTheme.amber)
+                        } icon: {
+                            Image(systemName: "gearshape.fill")
+                                .foregroundColor(QStageTheme.amber)
+                        }
+                    } else {
+                        Label(settingsLine.text, systemImage: "gearshape.fill")
+                    }
                 }
                 Label(
                     "\(result.songsImported) song\(result.songsImported == 1 ? "" : "s") imported",

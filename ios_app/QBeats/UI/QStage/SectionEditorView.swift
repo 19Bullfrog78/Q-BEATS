@@ -245,9 +245,47 @@ struct SectionEditorView: View {
             // A446 (CD007 _2 §2.3; mandato A446, par. 2.3) — col metro fuori dai limiti le caselle e la loro legenda non si
             // disegnano; al loro posto la riga «Pick a meter to see the accents.», JetBrains Mono Regular 12, grigia
             // (`QStageTheme.text2`), senza icona. Scelto un metro della lista, tornano le caselle del metro nuovo.
+            // A462 (13/12/2026; mandato A462, par. 2.5; CD011 §2.3, 150 A, firmato da Mauro il 12/12 sera) — col metro
+            // dentro i limiti e gli accenti non validi (un valore che non e' 0, 1 o 2, o un numero di valori diverso dai
+            // battiti) le caselle non si disegnano: mostrerebbero una cosa falsa. Al loro posto la riga ambra «Accents not
+            // valid», nella forma di «Count-in not valid» (UI/QStage/SongEditorView.swift: il triangolo e il testo,
+            // JetBrains Mono Regular 12 per sf, ambra), e il tasto «Reset accents», nella forma del tasto quieto di
+            // Q-Stage (CD011 §2.3: fondo bianco 4%, bordo bianco 14%, angoli 13, JetBrains Mono Bold 12 per sf, scritta
+            // bianca piena, alto almeno 44). Il tasto scrive gli accenti di una sezione nuova portati a questo metro
+            // (`SectionAdmissibility.resetAccents`, D2), senza conferma; dopo il tocco tornano le caselle. Il salvataggio
+            // e' quello di oggi dell'editor (la sezione e' un legame nella bozza). Col metro fuori dai limiti resta la
+            // riga di prima (D1).
             switch SectionEditorSteps.accentArea(beatsPerBar: section.beatsPerBar) {
             case .cells:
-                AccentDisplay(beatsPerBar: Int(section.beatsPerBar), pattern: section.accentPattern, sf: sf)
+                if SectionAdmissibility.isAdmissibleAccents(section.accentPattern, beatsPerBar: section.beatsPerBar) {
+                    AccentDisplay(beatsPerBar: Int(section.beatsPerBar), pattern: section.accentPattern, sf: sf)
+                } else {
+                    VStack(alignment: .leading, spacing: 10 * sf) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6 * sf) {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text(AdmissibilityText.accentsNotValid)
+                        }
+                        .font(.jbMono(.regular, size: 12 * sf))
+                        .foregroundColor(QStageTheme.amber)
+                        Button {
+                            section.accentPattern = SectionAdmissibility.resetAccents(beatsPerBar: section.beatsPerBar)
+                        } label: {
+                            Text(AdmissibilityText.resetAccents)
+                                .font(.jbMono(.bold, size: 12 * sf))
+                                .foregroundColor(QStageTheme.text)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(Color.white.opacity(0.04))
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                        .strokeBorder(QStageTheme.line2, lineWidth: 1)
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.vertical, 4 * sf)
+                }
             case .pickAMeter:
                 Text(AdmissibilityText.pickAMeter)
                     .font(.jbMono(.regular, size: 12 * sf))

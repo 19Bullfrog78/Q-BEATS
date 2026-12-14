@@ -3,9 +3,14 @@ options:
   bundleIdPrefix: com.bullfrog
 
 packages:
+  # A462 (13/12/2026; mandato A462, par. 2.2; BUGS, `TD-import-archivio-senza-controllo-dei-percorsi`) — la versione e'
+  # fissata, esatta: 0.9.21. Prima era `from: "0.9.20"`, una minima: ogni build sceglieva. La 0.9.21 rifiuta da sola i
+  # percorsi e i collegamenti che escono dalla cartella di estrazione; la 0.9.20 no (referto A460, M1). `exactVersion`:
+  # la chiave di XcodeGen per una versione esatta (Docs/ProjectSpec.md, «Swift Package»: `exactVersion: 1.2.1` or
+  # `version: 1.2.1`, https://github.com/yonaskolb/XcodeGen/blob/master/Docs/ProjectSpec.md).
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
-    from: "0.9.20"
+    exactVersion: "0.9.21"
 
 targets:
   QBeats:
@@ -50,6 +55,33 @@ targets:
           - Inter-Bold.ttf
           - Inter-ExtraBold.ttf
           - Inter-Black.ttf
+        # A462 (13/12/2026; mandato A462, par. 2.7; BUGS, `TD-qbeats-aperto-come-cartella-zip-o-con-un-altra-app`) — IL
+        # TOCCO IN FILE. Prova del 13/12: File riconosce il tipo («Q-BEATS Backup») ma in «Apri sempre con» Q-Beats non
+        # c'e'. Che cosa metta un'app in quella lista: una fonte ufficiale di Apple che lo dica non l'ho trovata. Le due
+        # chiavi scelte dal mandato:
+        #  - LSSupportsOpeningDocumentsInPlace = YES: l'app puo' ricevere l'originale invece di una copia
+        #    (https://developer.apple.com/documentation/bundleresources/information-property-list/lssupportsopeningdocumentsinplace;
+        #    WWDC 2018, sessione 216, «Open In Place Adoption: Add LSSupportsOpeningDocumentsInPlace key to Info.plist»).
+        #    L'indirizzo si apre con startAccessingSecurityScopedResource e si legge in modo coordinato
+        #    (QBeatsBackupManager.parseExternal); l'app legge e basta.
+        #  - UTTypeConformsTo con public.content accanto a public.zip-archive: Apple chiede che i tipi di documento
+        #    siano conformi a public.content
+        #    (https://developer.apple.com/documentation/uniformtypeidentifiers/defining-file-and-data-types-for-your-app).
+        # UIFileSharingEnabled resta ASSENTE, apposta: con quella chiave e questa insieme la cartella Documents
+        # dell'app, dove stanno i file della libreria, si vedrebbe e si modificherebbe da File
+        # (https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html).
+        # Se basti lo misura il collaudo sul telefono.
+        # ⚠️ CORRETTO A462 SEGUITO-1 (14/12/2026): qui sopra «UTTypeConformsTo con public.content accanto a
+        # public.zip-archive» non vale piu': public.zip-archive e' tolto, il tipo e' conforme a public.data e
+        # public.content. Perche': nel collaudo del 13/12 Q-Beats c'e' in «Apri sempre con», ma un tocco sul .qbeats in
+        # File lo scompattava in una cartella e non apriva l'app. In File un tocco su un archivio ZIP lo estrae
+        # (https://support.apple.com/102532), e public.zip-archive diceva che un .qbeats e' un archivio ZIP. Che il file
+        # sia uno ZIP e' un dettaglio di come e' fatto: Apple dice che un dettaglio cosi' nella conformita' si puo' non
+        # scrivere (Tech Talk 10696, https://developer.apple.com/videos/play/tech-talks/10696/) e per un documento in un
+        # file solo chiede public.data e public.content (la pagina di Apple qui sopra; WWDC 2018, sessione 216). Una fonte
+        # ufficiale che leghi la conformita' al tocco in File non l'ho trovata: la prova e' il collaudo. La lettura non
+        # cambia: ZIPFoundation apre i byte e non guarda il tipo.
+        LSSupportsOpeningDocumentsInPlace: true
         CFBundleDocumentTypes:
           - CFBundleTypeName: Q-BEATS Backup
             CFBundleTypeRole: Editor
@@ -60,7 +92,8 @@ targets:
           - UTTypeIdentifier: com.bullfrog.qbeats.backup
             UTTypeDescription: Q-BEATS Backup
             UTTypeConformsTo:
-              - public.zip-archive
+              - public.data
+              - public.content
             UTTypeTagSpecification:
               public.filename-extension:
                 - qbeats

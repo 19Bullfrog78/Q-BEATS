@@ -61,7 +61,17 @@ struct HomeRootView: View {
                     .padding(.top, 60)
                     .padding(.trailing, 20)
             }
+            // A462 (mandato A462, par. 2.9 a) — un file da fuori arrivato con questa pagina aperta non si apre e non va in
+            // coda: lo dice una riga in fondo alla pagina del Debug (`DebugFileNotOpenedNote`, DebugView.swift), finche'
+            // la pagina resta aperta.
+            .overlay(alignment: .bottom) {
+                DebugFileNotOpenedNote()
+            }
             .testDataStrip(on: .debugCover, backdrop: Color(.systemBackground))   // A448
+        }
+        // A462 (par. 2.9 a) — il segno si alza e si abbassa col valore nuovo di `showDebug` (chiudendo cade anche la riga).
+        .onChange(of: showDebug) { open in
+            DebugPagePresence.shared.setOpen(open)
         }
         #endif
     }

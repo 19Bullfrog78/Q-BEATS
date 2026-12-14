@@ -79,8 +79,51 @@ final class QBeatsStore: ObservableObject {
 
     /// Il caricamento, una volta sola per processo: una seconda chiamata aspetta il primo. Non lancia: l'esito lo
     /// tiene il negozio.
+    /// A462 SEGUITO-2 (14/12/2026): finito il caricamento parte la ripresa delle basi; chi chiama non la aspetta.
     func load() async {
         await persistence.load()
+        startLaunchBaseRecovery()
+    }
+
+    // MARK: - La ripresa delle basi all'avvio (A462 SEGUITO-2, 14/12/2026; mandato A462 SEGUITO-2, par. 3)
+
+    /// La ripresa dell'avvio, una volta sola per processo; nil finche' non e' partita.
+    private var launchBaseRecovery: Task<Void, Never>?
+
+    /// Una base messa da parte da un import che non ha finito va al suo posto, o si toglie (`BackupBaseFiles.recover`,
+    /// Models/BackupBaseRule.swift). Solo se un import adesso non si rifiuterebbe (`importRefusal`): coi dati di prova in
+    /// memoria, o se la scrittura non e' tutto, nessun file si tocca: ci pensa la ripresa dell'avvio dopo, o quella di un
+    /// import. I nomi e la cartella si prendono sul filo principale; i file si toccano fuori.
+    private func startLaunchBaseRecovery() {
+        guard launchBaseRecovery == nil else { return }
+        launchBaseRecovery = Task { @MainActor in
+            if let reason = await self.importRefusal() {
+                os_log("[Q-BEATS][BASI] ripresa saltata dove:%{public}@ motivo:%{public}@", log: .default, type: .default,
+                       BackupBaseFiles.RecoveryPlace.launch.rawValue, reason.rawValue)
+                return
+            }
+            guard let folder = self.backtracksFolderURL else {
+                // Non succede: a caricamento finito la cartella c'e'.
+                os_log("[Q-BEATS][BASI] ripresa saltata dove:%{public}@ motivo:cartella-non-scelta",
+                       log: .default, type: .default, BackupBaseFiles.RecoveryPlace.launch.rawValue)
+                return
+            }
+            let names = Set(self.songs.compactMap(\.backtrackFilename))
+            await Task.detached(priority: .utility) {
+                let report = BackupBaseFiles.recover(in: folder, songBaseNames: names)
+                for line in BackupBaseFiles.recoveryLogLines(report, place: .launch) {
+                    os_log("%{public}@", log: .default, type: .default, line)
+                }
+            }.value
+        }
+    }
+
+    /// L'import aspetta qui, prima di mettere da parte le sue basi. Se la ripresa dell'avvio non e' ancora partita la fa
+    /// partire: un import puo' riprendere dopo il caricamento prima di `load()`, e una ripresa partita dopo toglierebbe i
+    /// temporanei dell'import in corso.
+    func finishLaunchBaseRecovery() async {
+        startLaunchBaseRecovery()
+        await launchBaseRecovery?.value
     }
 
     /// Il caso .background del gestore di scenePhase (A443 seguito-2, 2.1): il negozio sa che l'app e' passata dallo

@@ -23,14 +23,25 @@ import Foundation
 //
 // Nessun decoder cambia: una canzone fuori dall'ammissibile si decodifica, resta in memoria e su disco coi suoi numeri;
 // questa funzione dice soltanto se suona.
+//
+// ⚠️ CORRETTO A462 (13/12/2026; mandato A462, par. 2.5; DECISIONI_MAURO_2026-12-12_SERA, par. 2, punto 5; CD011 §2.3).
+// Qui sopra «Fuori da questa regola: i valori e la lunghezza degli accenti (codifica non ratificata)» non vale piu': gli
+// accenti sono il sesto campo, dopo Swing.
+//   Accents      ogni valore 0, 1 o 2 (0 = subdiv, 1 = battito, 2 = accento) e tanti valori quanti i battiti del metro.
+//                D1: col metro fuori dai limiti conta solo il metro, gli accenti non si guardano (la lunghezza non si
+//                puo' misurare contro un metro che non vale).
+// Un motivo corto, al cambio di sezione, nel DSP si mescola con quello della sezione di prima (referto A460, M4): per
+// questo una sezione cosi' non suona.
 
 /// I campi controllati, nell'ordine delle violazioni (mandato, par. 2.1): BPM, Meter, Repeat, Subdivision, Swing.
+/// A462: poi Accents.
 enum AdmissibleField: Int, CaseIterable, Equatable, Sendable {
     case bpm = 0
     case meter = 1
     case repetitions = 2
     case subdivision = 3
     case swing = 4
+    case accents = 5
 }
 
 /// Il valore fuori misura, coi numeri della sezione che servono al testo.
@@ -40,6 +51,8 @@ enum AdmissibilityValue: Equatable, Sendable {
     case repetitions(Int)
     case subdivision(UInt8)
     case swing(Double)
+    /// A462 — gli accenti non validi: senza numeri, perche' il testo non li scrive («Accents not valid», CD011 §2.3).
+    case accents
 
     var field: AdmissibleField {
         switch self {
@@ -48,6 +61,7 @@ enum AdmissibilityValue: Equatable, Sendable {
         case .repetitions: return .repetitions
         case .subdivision: return .subdivision
         case .swing: return .swing
+        case .accents: return .accents
         }
     }
 }
@@ -70,6 +84,8 @@ enum SectionAdmissibility {
     static let repetitionsRange: ClosedRange<Int> = 1...999
     static let subdivisionRange: ClosedRange<UInt8> = 1...4
     static let swingRange: ClosedRange<Double> = 0.5...0.75
+    /// A462 — i valori ammessi di un accento: 0 = subdiv, 1 = battito, 2 = accento.
+    static let accentValueRange: ClosedRange<UInt8> = 0...2
 
     // MARK: Un campo alla volta
 
@@ -93,10 +109,18 @@ enum SectionAdmissibility {
         swingRatio.isFinite && swingRange.contains(swingRatio)
     }
 
+    /// A462 (mandato A462, par. 2.5) — gli accenti di una sezione: ogni valore 0, 1 o 2, e tanti valori quanti i battiti
+    /// del metro. Chi chiama decide che cosa fare col metro fuori dai limiti (D1: `violations(of:at:)` e
+    /// `isAdmissible(_:)` guardano prima il metro).
+    static func isAdmissibleAccents(_ pattern: [UInt8], beatsPerBar: UInt32) -> Bool {
+        UInt64(pattern.count) == UInt64(beatsPerBar) && pattern.allSatisfy { accentValueRange.contains($0) }
+    }
+
     // MARK: Una sezione, una canzone
 
     /// Le violazioni di una sezione, nell'ordine BPM, Meter, Repeat, Subdivision, Swing. `index` e' la posizione della
     /// sezione nella canzone (contata da 0).
+    /// A462: poi Accents, solo se il metro e' dentro i limiti (D1).
     static func violations(of section: SongSection, at index: Int = 0) -> [AdmissibilityViolation] {
         var out: [AdmissibilityViolation] = []
         func add(_ value: AdmissibilityValue) {
@@ -109,6 +133,10 @@ enum SectionAdmissibility {
         if !isAdmissibleRepetitions(section.repetitions) { add(.repetitions(section.repetitions)) }
         if !isAdmissibleSubdivision(section.subdivisionMultiplier) { add(.subdivision(section.subdivisionMultiplier)) }
         if !isAdmissibleSwing(section.swingRatio) { add(.swing(section.swingRatio)) }
+        if isAdmissibleBeatsPerBar(section.beatsPerBar),
+           !isAdmissibleAccents(section.accentPattern, beatsPerBar: section.beatsPerBar) {
+            add(.accents)
+        }
         return out
     }
 
@@ -127,6 +155,8 @@ enum SectionAdmissibility {
             && isAdmissibleRepetitions(section.repetitions)
             && isAdmissibleSubdivision(section.subdivisionMultiplier)
             && isAdmissibleSwing(section.swingRatio)
+            // A462 — qui il metro e' gia' dentro i limiti (se no la riga del metro, sopra, ha gia' dato falso): D1.
+            && isAdmissibleAccents(section.accentPattern, beatsPerBar: section.beatsPerBar)
     }
 
     /// Una canzone e' ammessa se tutte le sue sezioni lo sono (una canzone senza sezioni: si', come oggi).
@@ -165,5 +195,26 @@ enum SectionAdmissibility {
         let limit = Int(beatsPerBarRange.upperBound)
         guard beatsPerBar >= 0 else { return limit }
         return beatsPerBar <= limit ? beatsPerBar : limit
+    }
+
+    // MARK: «Reset accents» — A462 (13/12/2026; mandato A462, par. 2.5, D2; CD011 §2.3, 150 A)
+
+    /// Un motivo d'accento portato a `count` battiti come fa oggi l'editor quando si sceglie un metro
+    /// (`meterBinding`, UI/QStage/SectionEditorView.swift): si taglia in coda, o si allunga con 1 (battito). La stessa
+    /// regola, qui per il banco; l'editor tiene la sua (il mandato A462 tocca solo il blocco degli accenti).
+    static func resizedAccents(_ pattern: [UInt8], to count: Int) -> [UInt8] {
+        guard count > 0 else { return [] }
+        if pattern.count > count { return Array(pattern.prefix(count)) }
+        return pattern + Array(repeating: 1, count: count - pattern.count)
+    }
+
+    /// Che cosa scrive «Reset accents» (D2): gli accenti che l'app da' oggi a una sezione nuova
+    /// (`SongSection.makeDefault()`, [1, 0, 0, 0]) portati al metro della sezione con la regola dell'editor
+    /// (`resizedAccents`). Per un metro dentro i limiti il risultato e' sempre ammesso (valori 0 e 1, lunghezza giusta).
+    /// Il tasto si vede solo col metro dentro i limiti; per un metro fuori qui si usa il limite piu' vicino, come
+    /// protezione (nessuna vista lo chiede).
+    static func resetAccents(beatsPerBar: UInt32) -> [UInt8] {
+        let clamped = min(max(beatsPerBar, beatsPerBarRange.lowerBound), beatsPerBarRange.upperBound)
+        return resizedAccents(SongSection.makeDefault().accentPattern, to: Int(clamped))
     }
 }

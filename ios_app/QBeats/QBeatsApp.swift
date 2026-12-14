@@ -17,28 +17,57 @@ struct QBeatsApp: App {
             AppRootView()
                 .environmentObject(audioEngine)
                 .task {
+                    // A462 (13/12/2026; mandato A462, par. 2.4) — le righe di registro delle impostazioni e della mappa
+                    // del pedale che all'avvio non si leggevano (messe da parte, voci saltate): le tiene pronte
+                    // `StartupResetNotice` (Models, senza `os`), qui si scrivono. A questo punto il motore e' gia' nato
+                    // (`audioEngine`, qui sopra), e con lui le due letture.
+                    for line in StartupResetNotice.shared.takeLogLines() {
+                        os_log("[Q-BEATS][AVVIO] %{public}@", log: .default, type: .default, line)
+                    }
+                    // A462 (par. 2.7, N3) — l'elenco dei file rimasti in Documents/Inbox, preso adesso; si tolgono piu'
+                    // tardi (il secondo `.task`, sotto). Sul filo principale.
+                    await MainActor.run {
+                        ExternalFileIntake.shared.snapshotInboxAtLaunch()
+                    }
                     // A443 (28/11/2026, par. 2.4) — il caricamento non lancia piu': l'esito lo tiene il negozio, che
                     // con un file che non si legge non salva e lo dice (L1/L2); la riga di registro e' la sua.
                     await QBeatsStore.shared.load()
+                }
+                .task {
+                    // A462 (mandato A462, par. 2.7, N3) — all'avvio si tolgono i file rimasti in Documents/Inbox. Non
+                    // subito: se l'app e' stata aperta proprio toccando un file, quel file e' gia' in Inbox e sta per
+                    // arrivare a `onOpenURL`; toglierlo prima lo farebbe sembrare rovinato. Si aspetta, e si tolgono
+                    // solo i file che erano li' all'avvio e che nel frattempo non sono arrivati all'app
+                    // (`InboxRule.launchSweepTargets`). Quanto dopo l'avvio iOS consegni il file: non misurato; l'attesa
+                    // e' larga apposta.
+                    try? await Task.sleep(nanoseconds: ExternalFileIntake.launchSweepDelayNanoseconds)
+                    await MainActor.run {
+                        ExternalFileIntake.shared.sweepInboxLeftovers()
+                    }
                 }
                 .sheet(isPresented: $importSheet.isOpen) {
                     if let manifest = pendingImportManifest {
                         ImportView(manifest: manifest, store: QBeatsStore.shared)
                     }
                 }
+                // A462 (13/12/2026; mandato A462, par. 2.6, 2.7 e 2.9; Models/ExternalFileDecision.swift) — IL FILE DA
+                // FUORI. Prima il foglio dell'import si apriva sopra qualunque schermo, e un file che non si apriva lo
+                // diceva solo il registro. Ora, prima di leggere il file, tre controlli in quest'ordine (D5): (1) uno show
+                // aperto in Q-Live → B1; (2) il foglio dell'import gia' aperto, o un altro file che si sta leggendo → B2;
+                // (3) solo nelle build DEBUG, la pagina del Debug aperta → il file non si apre e la riga compare nel
+                // Debug. Poi la lettura: se non va → 6.3. B1, B2 e 6.3 vanno a schermo subito, sopra il player, sopra il
+                // foglio e sopra Q-Live (`CatalogAlertQueue.showImmediately`); il foglio aperto sotto B2 non cambia (il
+                // manifesto non si tocca). Niente qui ferma il click.
                 .onOpenURL { url in
-                    guard url.pathExtension.lowercased() == "qbeats" else { return }
+                    guard url.pathExtension.lowercased() == "qbeats" else {
+                        os_log("[QBeatsApp] onOpenURL: ignorato, non finisce in .qbeats: %{public}@",
+                               log: .default, type: .default, url.lastPathComponent)
+                        return
+                    }
                     os_log("[QBeatsApp] onOpenURL: %{public}@", log: .default, type: .default,
                            url.lastPathComponent)
-                    Task {
-                        do {
-                            let manifest = try await QBeatsBackupManager.parse(url)
-                            pendingImportManifest = manifest
-                            importSheet.isOpen = true
-                        } catch {
-                            os_log("[QBeatsApp] parse error: %{public}@", log: .default, type: .error,
-                                   error.localizedDescription)
-                        }
+                    Task { @MainActor in
+                        await openExternalFile(url)
                     }
                 }
         }
@@ -87,6 +116,187 @@ struct QBeatsApp: App {
             default: break
             }
         }
+    }
+
+    /// A462 (mandato A462, par. 2.6, 2.7) — un file `.qbeats` arrivato da fuori: i controlli, poi la lettura, poi il foglio
+    /// dell'import oppure la scheda. Sul filo principale; la lettura del file gira fuori
+    /// (`QBeatsBackupManager.parseExternal`).
+    @MainActor
+    private func openExternalFile(_ url: URL) async {
+        let intake = ExternalFileIntake.shared
+        intake.noteDelivered(url)
+        if let block = externalFileBlock(countingAFileBeingRead: true) {
+            refuseExternalFile(block)
+            // N3: il file non si legge; se e' una copia in Inbox si toglie lo stesso (l'originale resta dov'e'). Salvo
+            // un caso (nota 3 del verificatore di A462): se e' proprio il file che si sta gia' leggendo, consegnato una
+            // seconda volta, non si toglie, se no la lettura in corso lo troverebbe sparito; lo toglie chi lo legge.
+            if !intake.isBeingRead(url) {
+                intake.removeIfInInbox(url, after: "non-aperto")
+            }
+            return
+        }
+        intake.beginReading(url)
+        defer { intake.endReading() }
+        do {
+            let manifest = try await QBeatsBackupManager.parseExternal(url)
+            intake.removeIfInInbox(url, after: "letto")
+            // Le condizioni si rileggono dopo la lettura (uno show aperto nel frattempo).
+            if let block = externalFileBlock(countingAFileBeingRead: false) {
+                if let extracted = manifest.extractedDir {
+                    try? FileManager.default.removeItem(at: extracted)
+                }
+                refuseExternalFile(block)
+                return
+            }
+            pendingImportManifest = manifest
+            importSheet.isOpen = true
+        } catch {
+            intake.removeIfInInbox(url, after: "non-letto")
+            os_log("[QBeatsApp] parse error: %{public}@", log: .default, type: .error,
+                   error.localizedDescription)
+            // 6.3 — il file non si legge, o non e' un backup: l'app lo dice.
+            QBeatsStore.shared.alerts.showImmediately(ExternalFileDecision.unreadableAlert)
+        }
+    }
+
+    /// A462 (mandato A462, par. 2.6 e 2.9) — i segni di adesso passati alla regola (`ExternalFileDecision.block`): la
+    /// schermata e' Q-Live (lo stesso segno della fila degli avvisi), la stanza ha uno show (`QLiveShowPresence`), il
+    /// foglio dell'import e' aperto (`ImportSheetPresence`; `countingAFileBeingRead`: conta anche un altro file da fuori
+    /// che si sta leggendo, che aprirebbe il foglio fra un attimo), e, solo nelle build DEBUG, la pagina del Debug e'
+    /// aperta. Sul filo principale.
+    @MainActor
+    private func externalFileBlock(countingAFileBeingRead: Bool) -> ExternalFileBlock? {
+        #if DEBUG
+        let debugPageOpen = DebugPagePresence.shared.isOpen
+        #else
+        let debugPageOpen = false
+        #endif
+        let sheetOpen = ImportSheetPresence.shared.isOpen
+            || (countingAFileBeingRead && ExternalFileIntake.shared.isReading)
+        return ExternalFileDecision.block(inQLive: QBeatsStore.shared.alerts.isInQLive,
+                                          roomHasShow: QLiveShowPresence.shared.isShowOpen,
+                                          importSheetOpen: sheetOpen,
+                                          debugPageOpen: debugPageOpen)
+    }
+
+    /// A462 — il file da fuori non si apre: la riga di registro, e la scheda (B1 o B2) a schermo subito; per la pagina
+    /// del Debug nessuna scheda, la riga compare nel Debug (par. 2.9 a). Sul filo principale.
+    @MainActor
+    private func refuseExternalFile(_ block: ExternalFileBlock) {
+        os_log("[QBeatsApp] file da fuori non aperto motivo:%{public}@", log: .default, type: .default,
+               block.rawValue)
+        if let kind = ExternalFileDecision.alert(for: block) {
+            QBeatsStore.shared.alerts.showImmediately(kind)
+        }
+        #if DEBUG
+        if block == .debugPageOpen {
+            DebugPagePresence.shared.noteFileNotOpened()
+        }
+        #endif
+    }
+}
+
+/// A462 · FASE 1, MANDATO 6, PARTE A (13/12/2026; mandato A462, par. 2.6 e 2.7) — l'arrivo di un file da fuori: il segno
+/// «un file si sta leggendo» e le copie in Documents/Inbox (N3). «Inbox» e' la cartella dentro la cartella Documents
+/// dell'app, quella che da' FileManager, non una cartella scelta dal negozio. Qui si tolgono solo file dentro Inbox
+/// (`InboxRule.isInInbox`): mai un altro file di Documents, che e' la cartella della libreria, e mai l'originale di un
+/// file aperto sul posto. Solo sul filo principale; i file di Inbox sono pochi e piccoli.
+@MainActor
+final class ExternalFileIntake {
+    static let shared = ExternalFileIntake()
+
+    /// Quanto si aspetta dopo l'avvio prima di togliere i file rimasti in Inbox: 10 secondi.
+    static let launchSweepDelayNanoseconds: UInt64 = 10_000_000_000
+
+    /// Il percorso del file da fuori che si sta leggendo (fra l'arrivo e l'apertura del foglio, o l'errore); nil se
+    /// nessuno.
+    private var readingPath: String? = nil
+
+    /// Un file da fuori si sta leggendo.
+    var isReading: Bool { readingPath != nil }
+
+    func beginReading(_ url: URL) {
+        readingPath = url.standardizedFileURL.path
+    }
+
+    func endReading() {
+        readingPath = nil
+    }
+
+    /// Vero se `url` e' proprio il file che si sta leggendo adesso.
+    func isBeingRead(_ url: URL) -> Bool {
+        readingPath == url.standardizedFileURL.path
+    }
+
+    /// I nomi dei file di Inbox arrivati all'app in questo avvio: li toglie chi li legge, non la pulizia dell'avvio.
+    private var deliveredNames: Set<String> = []
+    /// I nomi dei file che erano in Inbox all'avvio; nil finche' l'elenco non e' preso, e dopo la pulizia.
+    private var namesAtLaunch: [String]? = nil
+
+    private init() {}
+
+    private var documentsFolder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    private var inboxFolder: URL {
+        documentsFolder.appendingPathComponent(InboxRule.folderName, isDirectory: true)
+    }
+
+    private func isInInbox(_ url: URL) -> Bool {
+        InboxRule.isInInbox(filePath: url.standardizedFileURL.path,
+                            documentsPath: documentsFolder.standardizedFileURL.path)
+    }
+
+    private func inboxNames() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: inboxFolder.path)) ?? []).sorted()
+    }
+
+    /// Un file e' arrivato a `onOpenURL`: se sta in Inbox, la pulizia dell'avvio non lo tocca.
+    func noteDelivered(_ url: URL) {
+        guard isInInbox(url) else { return }
+        deliveredNames.insert(url.lastPathComponent)
+    }
+
+    /// Dopo la lettura, riuscita o no (o dopo il rifiuto): se il file sta in Inbox si toglie. Una riga di registro.
+    func removeIfInInbox(_ url: URL, after outcome: String) {
+        guard isInInbox(url) else {
+            os_log("[Q-BEATS][INBOX] file non in Inbox, resta dov'e' esito:%{public}@", log: .default, type: .default,
+                   outcome)
+            return
+        }
+        do {
+            try FileManager.default.removeItem(at: url)
+            os_log("[Q-BEATS][INBOX] copia tolta esito:%{public}@ nome:%{public}@ rimasti:%d",
+                   log: .default, type: .default, outcome, url.lastPathComponent, inboxNames().count)
+        } catch {
+            os_log("[Q-BEATS][INBOX] copia non tolta esito:%{public}@ nome:%{public}@ errore:%{public}@",
+                   log: .default, type: .error, outcome, url.lastPathComponent, String(describing: error))
+        }
+    }
+
+    /// All'avvio: l'elenco dei file che sono in Inbox adesso.
+    func snapshotInboxAtLaunch() {
+        guard namesAtLaunch == nil else { return }
+        let names = inboxNames()
+        namesAtLaunch = names
+        os_log("[Q-BEATS][INBOX] avvio trovati:%d", log: .default, type: .default, names.count)
+    }
+
+    /// Dopo l'attesa: toglie i file che erano in Inbox all'avvio, ci sono ancora e non sono arrivati all'app in questo
+    /// avvio. Una riga di registro col conto.
+    func sweepInboxLeftovers() {
+        guard let atLaunch = namesAtLaunch else { return }
+        namesAtLaunch = nil
+        let targets = InboxRule.launchSweepTargets(atLaunch: atLaunch, present: inboxNames(), delivered: deliveredNames)
+        var removed = 0
+        for name in targets {
+            if (try? FileManager.default.removeItem(at: inboxFolder.appendingPathComponent(name))) != nil {
+                removed += 1
+            }
+        }
+        os_log("[Q-BEATS][INBOX] pulizia dell'avvio all'avvio:%d da-togliere:%d tolti:%d rimasti:%d",
+               log: .default, type: .default, atLaunch.count, targets.count, removed, inboxNames().count)
     }
 }
 

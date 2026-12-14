@@ -8,7 +8,11 @@ import os
 // banco QBeatsTests, che compila solo QBeats/Models). Qui resta la logica.
 
 struct ImportResult: Sendable {
+    /// A462 (mandato A462, par. 2.3) — almeno un campo delle impostazioni e' entrato nel motore.
     var settingsImported: Bool
+    /// A462 (par. 2.3; CD006 _3, 6.5) — la riga delle impostazioni nel risultato; nil se le impostazioni non erano
+    /// chieste o il backup non le ha (allora nessuna riga, come prima).
+    var settingsLine: ImportedSettingsLine? = nil
     var songsImported: Int
     var songsDuplicated: Int
     var setlistsImported: Int
@@ -174,30 +178,78 @@ enum QBeatsBackupManager {
 
     static func parse(_ url: URL) async throws -> BackupManifest {
         return try await Task.detached(priority: .utility) {
-            let fm = FileManager.default
-            let extractDir = fm.temporaryDirectory
-                .appendingPathComponent("qbeats_import_\(UUID().uuidString)", isDirectory: true)
-            try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+            try extractAndRead(url)
+        }.value
+    }
 
-            do {
-                try fm.unzipItem(at: url, to: extractDir)
-            } catch {
-                try? fm.removeItem(at: extractDir)
+    /// A462 — l'estrazione e la lettura del manifesto: il corpo di `parse` di prima, tale e quale, in una funzione sola
+    /// per le due strade (il selettore del Debug, `parse`, e il file da fuori, `parseExternal`). Gira fuori dal filo
+    /// principale.
+    private static func extractAndRead(_ url: URL) throws -> BackupManifest {
+        let fm = FileManager.default
+        let extractDir = fm.temporaryDirectory
+            .appendingPathComponent("qbeats_import_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+
+        do {
+            try fm.unzipItem(at: url, to: extractDir)
+        } catch {
+            try? fm.removeItem(at: extractDir)
+            throw error
+        }
+        logger.info("parse — extracted to \(extractDir.lastPathComponent)")
+
+        let manifestURL = extractDir.appendingPathComponent("manifest.json")
+        guard fm.fileExists(atPath: manifestURL.path) else {
+            try? fm.removeItem(at: extractDir)
+            throw BackupError.invalidArchive
+        }
+
+        let data = try Data(contentsOf: manifestURL)
+        var manifest = try makeDecoder().decode(BackupManifest.self, from: data)
+        manifest.extractedDir = extractDir
+        logger.info("parse — manifest OK: \(manifest.songs.count) songs, \(manifest.setlists.count) setlists")
+        return manifest
+    }
+
+    /// A462 (13/12/2026; mandato A462, par. 2.7) — la lettura di un file arrivato da fuori (`QBeatsApp.onOpenURL`).
+    /// Con `LSSupportsOpeningDocumentsInPlace` = YES l'app puo' ricevere l'originale invece di una copia, e l'indirizzo
+    /// di un documento aperto sul posto e' «security-scoped»
+    /// (https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html,
+    /// voce LSSupportsOpeningDocumentsInPlace): si apre con `startAccessingSecurityScopedResource` e si chiude con
+    /// `stopAccessingSecurityScopedResource` solo se l'apertura ha reso vero
+    /// (https://developer.apple.com/documentation/foundation/nsurl/startaccessingsecurityscopedresource()), qui dopo
+    /// l'estrazione e anche sugli errori (il `defer`). La stessa voce di Apple chiede, per un documento aperto sul
+    /// posto, l'accesso coordinato (`UIDocument`, oppure `NSFilePresenter` e `NSFileCoordinator`), perche' altri
+    /// processi possono cambiarlo in ogni momento: il file si copia in una cartella temporanea dell'app dentro una
+    /// lettura coordinata, e si estrae la copia. L'app legge e basta: sull'originale non scrive mai. La copia si toglie
+    /// alla fine, anche sugli errori. Gira fuori dal filo principale, alla priorita' di `parse`.
+    static func parseExternal(_ url: URL) async throws -> BackupManifest {
+        return try await Task.detached(priority: .utility) {
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess { url.stopAccessingSecurityScopedResource() }
+            }
+            let fm = FileManager.default
+            let copyURL = fm.temporaryDirectory
+                .appendingPathComponent("qbeats_open_\(UUID().uuidString).qbeats")
+            defer { try? fm.removeItem(at: copyURL) }
+            var coordinatorError: NSError?
+            var copyError: Error?
+            let coordinator = NSFileCoordinator()
+            coordinator.coordinate(readingItemAt: url, options: .withoutChanges, error: &coordinatorError) { readURL in
+                do {
+                    try fm.copyItem(at: readURL, to: copyURL)
+                } catch {
+                    copyError = error
+                }
+            }
+            if let error = coordinatorError ?? copyError {
+                logger.error("parseExternal — lettura coordinata fallita accesso:\(didAccess ? 1 : 0) errore:\(String(describing: error))")
                 throw error
             }
-            logger.info("parse — extracted to \(extractDir.lastPathComponent)")
-
-            let manifestURL = extractDir.appendingPathComponent("manifest.json")
-            guard fm.fileExists(atPath: manifestURL.path) else {
-                try? fm.removeItem(at: extractDir)
-                throw BackupError.invalidArchive
-            }
-
-            let data = try Data(contentsOf: manifestURL)
-            var manifest = try makeDecoder().decode(BackupManifest.self, from: data)
-            manifest.extractedDir = extractDir
-            logger.info("parse — manifest OK: \(manifest.songs.count) songs, \(manifest.setlists.count) setlists")
-            return manifest
+            logger.info("parseExternal — copia letta accesso-di-sicurezza:\(didAccess ? 1 : 0)")
+            return try extractAndRead(copyURL)
         }.value
     }
 
@@ -229,17 +281,9 @@ enum QBeatsBackupManager {
             throw CatalogAccessError.importRefusal(reason)
         }
 
-        // Settings
-        var settingsImported = false
-        if importSettings, manifest.hasSettings, let dir = extractDir {
-            let settingsURL = dir.appendingPathComponent("settings.json")
-            if let data = try? Data(contentsOf: settingsURL),
-               let loaded = try? makeDecoder().decode(AppSettings.self, from: data) {
-                await MainActor.run { loaded.save() }
-                settingsImported = true
-                logger.info("importSelected — settings imported")
-            }
-        }
+        // Settings — A462 (mandato A462, par. 2.3): le impostazioni non si toccano piu' qui. Si controllano campo per
+        // campo e si assegnano al motore solo dopo che il passo unico dell'import e' riuscito (piu' sotto): un import
+        // rifiutato non cambia nemmeno le impostazioni.
 
         // Songs
         // A445 (29/11/2026; mandato A445, par. 2.4; Mauro 27/11 risposta 2b, 29/11 D4-3) — il piano dell'import, puro, in
@@ -247,22 +291,90 @@ enum QBeatsBackupManager {
         // prima (la ricostruzione con `metronomeMode`, A5c-2, ora sta li'); le scelte e non ammesse restano fuori e il
         // risultato lo dice; negli show scelti si tolgono gli id delle rifiutate, e solo quelli; le analisi e l'audio si
         // prendono solo dalle ammesse. Le impostazioni qui sopra, il cancello di A443 e l'audio qui sotto restano com'erano.
-        let existingIDs: Set<UUID> = await MainActor.run { Set(store.songs.map(\.id)) }
+        // ⚠️ CORRETTO A462 (13/12/2026; mandato A462, par. 2.1 e 2.3). Qui sopra «Le impostazioni qui sopra ... e l'audio
+        // qui sotto restano com'erano» e «le analisi e l'audio si prendono solo dalle ammesse» non bastano piu': le
+        // impostazioni si controllano e si assegnano dopo il passo unico; l'audio e le analisi entrano solo per le basi
+        // che passano la regola di `BackupBaseRule` e che sono state copiate.
+        // A462 (par. 2.1): insieme agli id, i nomi delle basi delle canzoni del telefono, e la cartella delle basi.
+        let (existingIDs, phoneBaseNames, backtracksFolder): (Set<UUID>, Set<String>, URL?) = await MainActor.run {
+            (Set(store.songs.map(\.id)), Set(store.songs.compactMap(\.backtrackFilename)), store.backtracksFolderURL)
+        }
         let plan = BackupImportPlan.make(manifest: manifest,
                                          songIDs: songIDs,
                                          setlistIDs: setlistIDs,
                                          existingIDs: existingIDs,
                                          dateTag: formattedDate())
-        let songsToAdd = plan.songsToAdd
         let songsDuplicated = plan.songsDuplicated
         let admittedEntries = plan.admittedEntries
         os_log("[Q-BEATS][IMPORT] ammissibile ammesse:%d rifiutate:%d show-accorciati:%d",
-               log: .default, type: .default, songsToAdd.count, plan.rejected.count, plan.shortenedShows.count)
+               log: .default, type: .default, plan.songsToAdd.count, plan.rejected.count, plan.shortenedShows.count)
         for rejected in plan.rejected {
             os_log("[Q-BEATS][IMPORT] canzone rifiutata nome:%{public}@ violazione:%{public}@ altre:%d",
                    log: .default, type: .default, rejected.name,
                    AdmissibilityText.violationLine(rejected.firstViolation), rejected.otherViolations)
         }
+
+        // Le basi — A462 (13/12/2026; mandato A462, par. 2.1; Models/BackupBaseRule.swift). La regola dice per ogni
+        // canzone che entra se la sua base entra; le basi che entrano si copiano ADESSO, prima del passo unico, in file
+        // temporanei nella cartella delle basi; il passo unico scrive il nome solo per le basi copiate; dopo il passo
+        // unico ogni temporaneo prende il posto del suo file con un'operazione sola. Nessuna canzone entra col nome di una
+        // base che non c'e' (decisione del referee). Se il passo unico non riesce i temporanei si tolgono e nessuna base
+        // cambia. Una copia fallita non tocca la base che c'era.
+        let baseDecisions = BackupBaseRule.decide(entries: admittedEntries,
+                                                  includeAudio: includeAudio && extractDir != nil
+                                                      && backtracksFolder != nil,
+                                                  phoneBaseNames: phoneBaseNames)
+        for (index, decision) in baseDecisions.enumerated() {
+            guard let refusal = decision.refusal else { continue }
+            os_log("[Q-BEATS][IMPORT] base non entra canzone:%{public}@ motivo:%{public}@",
+                   log: .default, type: .default, plan.songsToAdd[index].name, refusal.rawValue)
+        }
+        // A462 SEGUITO-1 (14/12/2026, par. 3) — i nomi per le righe di registro delle basi qui sotto e nel blocco «Audio».
+        // Quelle righe sono os_log di livello default: le righe `logger` accanto sono info o hanno i nomi mascherati, e
+        // nel registro esportato una riga info puo' mancare.
+        let enteringNames = plan.songsToAdd.map(\.name)
+        // A462 SEGUITO-2 (14/12/2026, par. 3) — LA RIPRESA, a ogni import, prima di mettere da parte le basi: un temporaneo
+        // rimasto va al suo posto se una canzone del telefono nomina la sua base, se no si toglie
+        // (`BackupBaseFiles.recover`; prima `removeLeftovers` li toglieva tutti). Prima si aspetta la fine della ripresa
+        // dell'avvio: le due non corrono insieme, e quella dell'avvio non vede i temporanei di questo import.
+        await store.finishLaunchBaseRecovery()
+        if let btDst = backtracksFolder {
+            await Task.detached(priority: .utility) {
+                let report = BackupBaseFiles.recover(in: btDst, songBaseNames: phoneBaseNames)
+                for line in BackupBaseFiles.recoveryLogLines(report, place: .importing) {
+                    os_log("%{public}@", log: .default, type: .default, line)
+                }
+            }.value
+        }
+        var stagedBases: [Int: URL] = [:]
+        if let dir = extractDir, let btDst = backtracksFolder, baseDecisions.contains(where: { $0.filename != nil }) {
+            stagedBases = await Task.detached(priority: .utility) { () -> [Int: URL] in
+                let btSrc = dir.appendingPathComponent("backtracks", isDirectory: true)
+                try? FileManager.default.createDirectory(at: btDst, withIntermediateDirectories: true)
+                var staged: [Int: URL] = [:]
+                for (index, decision) in baseDecisions.enumerated() {
+                    guard let filename = decision.filename else { continue }
+                    let src = btSrc.appendingPathComponent(filename)
+                    guard FileManager.default.fileExists(atPath: src.path) else {
+                        logger.error("importSelected — base non entra: file assente nell'archivio: \(filename)")
+                        os_log("[Q-BEATS][IMPORT] base non entra canzone:%{public}@ file:%{public}@ motivo:file-assente-nell-archivio",
+                               log: .default, type: .default, enteringNames[index], filename)
+                        continue
+                    }
+                    do {
+                        staged[index] = try BackupBaseFiles.stage(source: src, base: filename, in: btDst)
+                    } catch {
+                        logger.error("importSelected — base non entra: copia fallita \(filename): \(String(describing: error))")
+                        os_log("[Q-BEATS][IMPORT] base non entra canzone:%{public}@ file:%{public}@ motivo:copia-fallita errore:%{public}@ %ld",
+                               log: .default, type: .default, enteringNames[index], filename,
+                               (error as NSError).domain, (error as NSError).code)
+                    }
+                }
+                return staged
+            }.value
+        }
+        // Le canzoni come entrano: il nome della base solo dove la base e' copiata; alle altre il nome si toglie.
+        let songsToAdd = BackupBaseRule.songs(plan.songsToAdd, decisions: baseDecisions, copied: Set(stagedBases.keys))
 
         // Setlists — A445: quelli scelti, accorciati dal piano.
         let selectedSetlists = plan.setlists
@@ -285,13 +397,22 @@ enum QBeatsBackupManager {
         // ⚠️ CORRETTO A445 (29/11/2026; mandato A445, par. 2.4). Qui sopra «le entry di manifest.backtracks il cui filename
         // appartiene alle song SELEZIONATE» non vale piu': da A445 la selezione e' quella delle canzoni scelte E ammesse
         // (`plan.incomingBacktracks`); le analisi di una canzone rifiutata non entrano.
-        let incomingBacktracks = plan.incomingBacktracks
+        // ⚠️ CORRETTO A462 (13/12/2026; mandato A462, par. 2.1). Qui sopra «(`plan.incomingBacktracks`)» non vale piu':
+        // le analisi che entrano sono solo quelle delle basi che entrano davvero (`BackupBaseRule.backtracks`, sui nomi
+        // delle canzoni come entrano); l'analisi di una canzone entrata senza base non entra.
+        let incomingBacktracks = BackupBaseRule.backtracks(manifest.backtracks, enteringSongs: songsToAdd)
         let outcome = await store.importCatalog(songs: songsToAdd,
                                                 setlists: selectedSetlists,
                                                 incomingBacktracks: incomingBacktracks)
         if case .rifiutato(let reason) = outcome.response {
             // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo), salvo i dati di
             // prova caricati in mezzo (A448).
+            // A462 (par. 2.1): il passo unico non e' riuscito: i temporanei delle basi si tolgono, nessuna base cambia.
+            let discarded = Array(stagedBases.values)
+            if !discarded.isEmpty {
+                await Task.detached(priority: .utility) { BackupBaseFiles.discard(discarded) }.value
+                logger.info("importSelected — passo unico rifiutato: temporanei delle basi tolti: \(discarded.count)")
+            }
             throw CatalogAccessError.importRefusal(reason)
         }
         let notSavedToDevice: Bool
@@ -306,39 +427,79 @@ enum QBeatsBackupManager {
 
         // Audio — A443 (par. 2.6): la cartella delle basi si legge sul filo principale, dalla cartella dei dati scelta
         // una volta sola nel caricamento, e si passa dentro il Task.detached.
+        // A462 (par. 2.1): le basi sono gia' copiate nei temporanei (sopra, prima del passo unico) e le canzoni sono
+        // entrate col loro nome: qui ogni temporaneo prende il posto del suo file, con un'operazione sola
+        // (`BackupBaseFiles.commit`). Prima di A462 qui si toglieva il file che c'era e poi si copiava: una copia fallita
+        // lasciava la canzone senza la base di prima. Un temporaneo che non prende il posto: una riga di registro (la
+        // canzone e' gia' entrata col nome; il caso e' nel referto di A462).
+        // ⚠️ CORRETTO A462 SEGUITO-2 (14/12/2026): il temporaneo che non prende il posto resta nella cartella, e lo mette
+        // al posto la ripresa, all'avvio o all'import dopo. Lo stesso se l'app si chiude prima di questo blocco.
         var audioFilesImported = 0
-        let backtracksFolder = await MainActor.run { store.backtracksFolderURL }
-        if includeAudio, let dir = extractDir, let btDst = backtracksFolder {
-            audioFilesImported = await Task.detached(priority: .utility) {
-                let btSrc = dir.appendingPathComponent("backtracks", isDirectory: true)
-                try? FileManager.default.createDirectory(at: btDst, withIntermediateDirectories: true)
+        if let btDst = backtracksFolder, !stagedBases.isEmpty {
+            let staged = stagedBases
+            audioFilesImported = await Task.detached(priority: .utility) { () -> Int in
                 var count = 0
-                // A445 (par. 2.4) — solo le canzoni ammesse: l'audio di una rifiutata non si copia e non tocca la
-                // cartella delle basi.
-                for entry in admittedEntries {
-                    guard let filename = entry.audioFilename else { continue }
-                    let src = btSrc.appendingPathComponent(filename)
-                    let dst = btDst.appendingPathComponent(filename)
-                    guard FileManager.default.fileExists(atPath: src.path) else { continue }
+                for index in staged.keys.sorted() {
+                    guard let temporary = staged[index], let filename = baseDecisions[index].filename else { continue }
                     do {
-                        if FileManager.default.fileExists(atPath: dst.path) {
-                            try FileManager.default.removeItem(at: dst)
-                        }
-                        try FileManager.default.copyItem(at: src, to: dst)
+                        try BackupBaseFiles.commit(temporary: temporary,
+                                                   destination: btDst.appendingPathComponent(filename))
                         count += 1
                         logger.info("importSelected — audio copied: \(filename)")
+                        // La grandezza si legge dal file al suo posto, dopo lo scambio.
+                        let bytes = PhoneBaseFiles.bytes(at: btDst.appendingPathComponent(filename))
+                        os_log("[Q-BEATS][IMPORT] base copiata canzone:%{public}@ file:%{public}@ byte:%{public}@",
+                               log: .default, type: .default, enteringNames[index], filename,
+                               bytes.map { String($0) } ?? "non-letti")
                     } catch {
-                        logger.error("importSelected — audio copy error \(filename): \(error)")
+                        logger.error("importSelected — base non al suo posto \(filename): \(String(describing: error))")
+                        os_log("[Q-BEATS][IMPORT] base non al suo posto canzone:%{public}@ file:%{public}@ motivo:scambio-fallito errore:%{public}@ %ld",
+                               log: .default, type: .default, enteringNames[index], filename,
+                               (error as NSError).domain, (error as NSError).code)
                     }
                 }
                 return count
             }.value
+        }
+        os_log("[Q-BEATS][IMPORT] basi copiate:%d di:%d",
+               log: .default, type: .default, audioFilesImported, stagedBases.count)
+
+        // Settings — A462 (13/12/2026; mandato A462, par. 2.3; Models/ImportedSettings.swift). Qui il passo unico e'
+        // riuscito (canzoni e show sono in memoria). Le impostazioni del backup si controllano campo per campo sopra
+        // quelle di adesso del motore; i campi validi entrano subito nel motore dalla strada dei cursori di oggi:
+        // un'assegnazione di `AudioEngine.appSettings` sul filo principale (il suo `didSet` salva e applica). Un campo
+        // non valido si salta; un campo che manca resta com'e'. Se nessun campo e' valido, o il file non si legge, niente
+        // si assegna. La riga del risultato e' la 6.5.
+        var settingsImported = false
+        var settingsLine: ImportedSettingsLine? = nil
+        if importSettings, manifest.hasSettings, let dir = extractDir {
+            let settingsData = try? Data(contentsOf: dir.appendingPathComponent("settings.json"))
+            let settingsOutcome: ImportedSettingsOutcome? = await MainActor.run {
+                guard let settingsData else { return nil }
+                let checked = ImportedSettingsRule.merge(settingsData, into: AudioEngine.shared.appSettings)
+                if checked.imported {
+                    AudioEngine.shared.appSettings = checked.settings
+                }
+                return checked
+            }
+            if let settingsOutcome {
+                settingsImported = settingsOutcome.imported
+                settingsLine = settingsOutcome.line
+                os_log("[Q-BEATS][IMPORT] impostazioni %{public}@", log: .default, type: .default,
+                       settingsOutcome.logLine)
+            } else {
+                // Il manifesto dice che le impostazioni ci sono, ma il file non si legge: 6.5, «not imported».
+                settingsLine = .notImported
+                os_log("[Q-BEATS][IMPORT] impostazioni entrati:0 saltati:0 file-illeggibile:1 (settings.json non si legge)",
+                       log: .default, type: .default)
+            }
         }
 
         // Cleanup: nel `defer` in testa (A443).
 
         return ImportResult(
             settingsImported: settingsImported,
+            settingsLine: settingsLine,
             songsImported: songsToAdd.count,
             songsDuplicated: songsDuplicated,
             setlistsImported: selectedSetlists.count,

@@ -66,6 +66,12 @@ struct BackupImportPlan {
     let incomingBacktracks: [BacktrackFile]
 
     /// I nomi dei file audio da copiare: solo dalle ammesse, nell'ordine del manifesto.
+    /// ⚠️ CORRETTO A462 (13/12/2026; mandato A462, par. 2.1). «da copiare» non vale piu': questi sono i nomi dell'audio che
+    /// le voci ammesse portano, senza nessun controllo. Quali basi entrano lo decide `BackupBaseRule.decide`
+    /// (Models/BackupBaseRule.swift), che `QBeatsBackupManager.importSelected` applica; qui il valore resta per il banco
+    /// (`BackupImportPlanTests`), l'app non lo legge. Anche `songsToAdd` e `incomingBacktracks` sono il piano prima delle
+    /// basi: una canzone la cui base non entra perde il nome della base (`BackupBaseRule.songs`), e la sua analisi non
+    /// entra (`BackupBaseRule.backtracks`).
     var audioFilenames: [String] {
         admittedEntries.compactMap(\.audioFilename)
     }

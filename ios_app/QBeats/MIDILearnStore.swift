@@ -2,20 +2,18 @@ import Foundation
 import os
 
 struct MIDILearnStore {
-    private static let udKey = "com.bullfrog.qbeats.midiMapping"
+    private static let udKey = SavedStateRecovery.pedalKey
 
     var table: [MIDIAction: MIDILearnMapping] = [:]
 
+    /// A462 (13/12/2026; mandato A462, par. 2.4; BUGS, `TD-impostazioni-e-mappa-midi-di-fabbrica-in-silenzio`) — la mappa
+    /// si legge voce per voce: una voce illeggibile si salta e le altre restano. Una mappa che c'e' e non si legge affatto
+    /// non torna piu' vuota in silenzio: i suoi byte si mettono da parte sotto un'altra chiave, con la data, prima di
+    /// qualunque scrittura, e l'app lo dice all'avvio con l'avviso 6.6 (`SavedStateRecovery.loadPedalMap`, Models). Le
+    /// righe di registro le scrive QBeatsApp all'avvio (`StartupResetNotice.takeLogLines`).
     static func load() -> MIDILearnStore {
-        guard let data = UserDefaults.standard.data(forKey: udKey),
-              let decoded = try? JSONDecoder().decode([String: MIDILearnMapping].self, from: data)
-        else { return MIDILearnStore() }
         var store = MIDILearnStore()
-        for (key, value) in decoded {
-            if let action = MIDIAction(rawValue: key) {
-                store.table[action] = value
-            }
-        }
+        store.table = SavedStateRecovery.loadPedalMap(from: UserDefaults.standard, at: Date(), notice: .shared)
         return store
     }
 
