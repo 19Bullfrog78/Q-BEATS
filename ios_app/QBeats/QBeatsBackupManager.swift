@@ -39,6 +39,13 @@ enum BackupError: LocalizedError {
     }
 }
 
+/// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.4) — l'esito dell'export: il file, e le canzoni la cui base non e' entrata
+/// nel backup (file assente o copia fallita), dal conto dell'export stesso, nell'ordine delle canzoni.
+struct BackupExportResult {
+    let url: URL
+    let basesLeftOut: [Song]
+}
+
 // MARK: - Manager
 
 enum QBeatsBackupManager {
@@ -53,7 +60,9 @@ enum QBeatsBackupManager {
         setlists: [Setlist],
         includeAudio: Bool,
         store: QBeatsStore
-    ) async throws -> URL {
+    ) async throws -> BackupExportResult {
+        // A464 SEGUITO 2 (seguito 2, 2.4) — ⚠️ CORRETTO A464 seguito 2: prima rendeva solo il file («-> URL»); ora rende
+        // anche le canzoni la cui base non e' entrata, per la riga del foglio del backup dopo l'export.
         // A443 (28/11/2026, par. 2.7) — prima di tutto aspetta il caricamento; con la scrittura niente l'export si
         // rifiuta (E1). Con senza-basi si fa (decisione di Mauro del 28/11): le basi in memoria sono [], quindi
         // l'archivio non ha le analisi, e il registro lo dice.
@@ -74,7 +83,7 @@ enum QBeatsBackupManager {
         let (backtrackEntries, backtracksFolder) = await MainActor.run {
             (store.backtracks.filter { selectedFilenames.contains($0.filename) }, store.backtracksFolderURL)
         }
-        let archiveURL = try await Task.detached(priority: .utility) {
+        let (archiveURL, basesLeftOut) = try await Task.detached(priority: .utility) { () throws -> (URL, [Song]) in
             let fm = FileManager.default
             let tempBase = fm.temporaryDirectory
                 .appendingPathComponent("qbeats_export_\(UUID().uuidString)", isDirectory: true)
@@ -108,6 +117,12 @@ enum QBeatsBackupManager {
 
             // backtracks/ (optional)
             var entries: [BackupSongEntry]
+            // A464 SEGUITO 2 (seguito 2, 2.4) — le canzoni la cui base non entra: file assente o copia fallita. Prima lo
+            // diceva solo il registro; ora lo dice anche la riga del foglio del backup, con questo conto.
+            var leftOut: [Song] = []
+            #if DEBUG
+            var firstWithBase = true
+            #endif
             if includeAudio, let sourceBase = backtracksFolder {
                 let btDir = tempBase.appendingPathComponent("backtracks", isDirectory: true)
                 try fm.createDirectory(at: btDir, withIntermediateDirectories: true)
@@ -117,21 +132,53 @@ enum QBeatsBackupManager {
                         entries.append(BackupSongEntry(song: song, audioFilename: nil)); continue
                     }
                     let srcFile = sourceBase.appendingPathComponent(filename)
-                    guard fm.fileExists(atPath: srcFile.path) else {
+                    // A464 SEGUITO 2 (seguito 2, 2.4) — solo nelle build DEBUG, il guasto a comando «la base della prima
+                    // canzone che ne ha una risulta assente» (Models/CatalogFaults.swift): non tocca nessun file.
+                    let faultSaysMissing: Bool
+                    #if DEBUG
+                    if firstWithBase {
+                        firstWithBase = false
+                        faultSaysMissing = CatalogFaults.shared.takeMissingBaseFault()
+                        if faultSaysMissing {
+                            os_log("[Q-BEATS][PROVA-A464] guasto scattato:base-assente file:%{public}@",
+                                   log: .default, type: .default, filename)
+                        }
+                    } else {
+                        faultSaysMissing = false
+                    }
+                    #else
+                    faultSaysMissing = false
+                    #endif
+                    guard !faultSaysMissing, fm.fileExists(atPath: srcFile.path) else {
                         logger.warning("export — audio not found: \(filename)")
-                        entries.append(BackupSongEntry(song: song, audioFilename: nil)); continue
+                        entries.append(BackupSongEntry(song: song, audioFilename: nil))
+                        leftOut.append(song)
+                        continue
                     }
                     var coordError: NSError?
                     var copyError: Error?
-                    let coordinator = NSFileCoordinator()
-                    coordinator.coordinate(readingItemAt: srcFile, options: .withoutChanges, error: &coordError) { readURL in
-                        do {
-                            try fm.copyItem(at: readURL, to: btDir.appendingPathComponent(filename))
-                        } catch { copyError = error }
+                    // A464 SEGUITO 2 (seguito 2, 2.4) — solo nelle build DEBUG, il guasto a comando «la copia della
+                    // prossima base fallisce»: la copia non si fa, nessun file si tocca.
+                    #if DEBUG
+                    if CatalogFaults.shared.takeBaseCopyFault() {
+                        copyError = CatalogFaults.baseCopyError
+                        os_log("[Q-BEATS][PROVA-A464] guasto scattato:copia-della-base file:%{public}@",
+                               log: .default, type: .default, filename)
+                    }
+                    #endif
+                    if copyError == nil {
+                        let coordinator = NSFileCoordinator()
+                        coordinator.coordinate(readingItemAt: srcFile, options: .withoutChanges, error: &coordError) { readURL in
+                            do {
+                                try fm.copyItem(at: readURL, to: btDir.appendingPathComponent(filename))
+                            } catch { copyError = error }
+                        }
                     }
                     if let e = coordError ?? copyError {
                         logger.error("export — copy audio error \(filename): \(e)")
-                        entries.append(BackupSongEntry(song: song, audioFilename: nil)); continue
+                        entries.append(BackupSongEntry(song: song, audioFilename: nil))
+                        leftOut.append(song)
+                        continue
                     }
                     entries.append(BackupSongEntry(song: song, audioFilename: filename))
                     logger.info("export — audio copied: \(filename)")
@@ -159,19 +206,27 @@ enum QBeatsBackupManager {
             logger.info("export — manifest.json written")
 
             // ZIP → .qbeats
+            // A464 (mandato A464, par. 2.8) — il nome porta anche l'ora: «QBeats_AAAA-MM-GG_hh-mm-ss.qbeats», ora locale
+            // del telefono (Models/LibraryAside.swift, `BackupFileName`). Un secondo backup dello stesso giorno non prende
+            // piu' il nome del primo.
+            // ⚠️ CORRETTO A464 — prima: «.appendingPathComponent("QBeats_\(formattedDate()).qbeats")», con la sola data.
             let outputURL = fm.temporaryDirectory
-                .appendingPathComponent("QBeats_\(formattedDate()).qbeats")
+                .appendingPathComponent(BackupFileName.make(date: Date()))
             if fm.fileExists(atPath: outputURL.path) {
                 try fm.removeItem(at: outputURL)
             }
             try fm.zipItem(at: tempBase, to: outputURL, shouldKeepParent: false)
             logger.info("export — archive created: \(outputURL.lastPathComponent)")
-            return outputURL
+            return (outputURL, leftOut)
         }.value
         if permission == .withoutBacktrackAnalysis {
             await store.noteExportWithoutAnalysis(songs: songs.count, setlists: setlists.count)
         }
-        return archiveURL
+        // A464 SEGUITO 2 (seguito 2, 2.4) — la riga di registro delle basi rimaste fuori (anche zero).
+        let leftOutNames = basesLeftOut.map(CatalogDeletion.songName).joined(separator: ",")
+        os_log("[Q-BEATS][BACKUP] export basi-fuori:%d canzoni:%{public}@", log: .default, type: .default,
+               basesLeftOut.count, leftOutNames.isEmpty ? "-" : leftOutNames)
+        return BackupExportResult(url: archiveURL, basesLeftOut: basesLeftOut)
     }
 
     // MARK: Parse
@@ -205,8 +260,18 @@ enum QBeatsBackupManager {
             throw BackupError.invalidArchive
         }
 
-        let data = try Data(contentsOf: manifestURL)
-        var manifest = try makeDecoder().decode(BackupManifest.self, from: data)
+        // A464 (mandato A464, par. 2.4) — anche quando il manifesto c'e' e non si legge, la cartella estratta si toglie.
+        var manifest: BackupManifest
+        do {
+            let data = try Data(contentsOf: manifestURL)
+            manifest = try makeDecoder().decode(BackupManifest.self, from: data)
+        } catch {
+            try? fm.removeItem(at: extractDir)
+            logger.info("parse — cartella estratta tolta: manifesto illeggibile")
+            os_log("[Q-BEATS][IMPORT] cartella estratta tolta dove:manifesto-illeggibile nome:%{public}@",
+                   log: .default, type: .default, extractDir.lastPathComponent)
+            throw error
+        }
         manifest.extractedDir = extractDir
         logger.info("parse — manifest OK: \(manifest.songs.count) songs, \(manifest.setlists.count) setlists")
         return manifest
@@ -265,14 +330,11 @@ enum QBeatsBackupManager {
     ) async throws -> ImportResult {
 
         let extractDir = manifest.extractedDir
-        // A443 (28/11/2026, par. 2.7) — la cartella temporanea dell'archivio si toglie anche quando importSelected si
-        // ferma prima della fine (prima di A443 solo alla fine).
-        defer {
-            if let dir = extractDir {
-                try? FileManager.default.removeItem(at: dir)
-                logger.info("importSelected — temp dir cleaned")
-            }
-        }
+        // A464 (mandato A464, par. 2.4) — la cartella estratta non si toglie piu' qui: vive quanto il foglio dell'import
+        // (la toglie la chiusura del foglio, ImportView) e, per il ripristino dal selettore, fino alla fine del ripristino
+        // (QBeatsStore.restoreLibrary). Cosi' dopo I1 lo stesso backup si puo' rimettere dal foglio (131 A).
+        // ⚠️ CORRETTO A464 — qui c'era «A443 (28/11/2026, par. 2.7) — la cartella temporanea dell'archivio si toglie anche
+        // quando importSelected si ferma prima della fine (prima di A443 solo alla fine).», col `defer` che la toglieva.
 
         // A443 (par. 2.7) — prima di tutto aspetta il caricamento; se la scrittura non e' tutto, I1, prima di toccare
         // qualunque cosa (le impostazioni comprese, nessun audio copiato).
@@ -401,6 +463,26 @@ enum QBeatsBackupManager {
         // le analisi che entrano sono solo quelle delle basi che entrano davvero (`BackupBaseRule.backtracks`, sui nomi
         // delle canzoni come entrano); l'analisi di una canzone entrata senza base non entra.
         let incomingBacktracks = BackupBaseRule.backtracks(manifest.backtracks, enteringSongs: songsToAdd)
+        // A464 SEGUITO 2 (16/12/2026; seguito 2, 2.3; risposta al fermo, 1.1) — solo nelle build DEBUG, il guasto a comando
+        // «il prossimo import del ripristino viene rifiutato dopo la messa da parte» (Models/CatalogFaults.swift): qui, al
+        // punto del rifiuto 2, dopo la copia dei temporanei delle basi e prima del passo unico, e solo in un ripristino
+        // (la cartella estratta di questo backup e' quella del ripristino in corso, `LibraryRestoreSession.runningDir`). Fa quello che fa il rifiuto vero qui sotto: i temporanei si tolgono, il
+        // passo unico non c'e', l'errore va a chi chiama (QBeatsStore.restoreLibrary, il ritorno). Vale una volta.
+        #if DEBUG
+        let restoringDir = await MainActor.run { LibraryRestoreSession.shared.runningDir }
+        let faultRefusal = restoringDir != nil && restoringDir == extractDir
+            && CatalogFaults.shared.takeRestoreImportFault()
+        if faultRefusal {
+            let discarded = Array(stagedBases.values)
+            if !discarded.isEmpty {
+                await Task.detached(priority: .utility) { BackupBaseFiles.discard(discarded) }.value
+            }
+            os_log("[Q-BEATS][PROVA-A464] guasto scattato:import-del-ripristino-rifiutato temporanei-tolti:%d",
+                   log: .default, type: .default, discarded.count)
+            throw CatalogFaults.restoreImportRefusedError
+        }
+        #endif
+
         let outcome = await store.importCatalog(songs: songsToAdd,
                                                 setlists: selectedSetlists,
                                                 incomingBacktracks: incomingBacktracks)
@@ -495,7 +577,8 @@ enum QBeatsBackupManager {
             }
         }
 
-        // Cleanup: nel `defer` in testa (A443).
+        // ⚠️ CORRETTO A464 — qui c'era «Cleanup: nel `defer` in testa (A443).»: da A464 la cartella estratta la toglie
+        // la chiusura del foglio (par. 2.4).
 
         return ImportResult(
             settingsImported: settingsImported,
@@ -514,6 +597,39 @@ enum QBeatsBackupManager {
 
     /// A443 (par. 2.6) — la cartella delle basi dalla cartella dei dati scelta nel caricamento: prima della fine del
     /// caricamento non c'e', e la stima e' 0.
+    /// A464 (mandato A464, par. 2.4) — toglie la cartella estratta di un backup, con una riga di registro; niente se non
+    /// c'e' (gia' tolta). E' una cartella temporanea dell'app (`temporaryDirectory`), non un file dell'utente.
+    static func removeExtracted(_ manifest: BackupManifest, where place: String) {
+        guard let dir = manifest.extractedDir, FileManager.default.fileExists(atPath: dir.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: dir)
+            os_log("[Q-BEATS][IMPORT] cartella estratta tolta dove:%{public}@ nome:%{public}@",
+                   log: .default, type: .default, place, dir.lastPathComponent)
+        } catch {
+            os_log("[Q-BEATS][IMPORT] cartella estratta non tolta dove:%{public}@ nome:%{public}@ errore:%{public}@",
+                   log: .default, type: .error, place, dir.lastPathComponent, String(describing: error))
+        }
+    }
+
+    /// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.4) — prima di «Export»: le canzoni scelte la cui base non c'e' sul
+    /// telefono. Legge solo se i file esistono, sul filo principale, come la stima del peso qui sotto. Nelle build DEBUG
+    /// il guasto «la base della prima canzone che ne ha una risulta assente» vale gia' qui, senza spegnersi (si spegne
+    /// quando scatta nell'export).
+    @MainActor
+    static func songsWithMissingBase(for songs: [Song], includeAudio: Bool, store: QBeatsStore) -> [Song] {
+        guard let base = store.backtracksFolderURL else { return [] }
+        #if DEBUG
+        let firstWithBase = CatalogFaults.shared.isMissingBaseFaultArmed
+            ? songs.first(where: { $0.backtrackFilename != nil })?.backtrackFilename : nil
+        #else
+        let firstWithBase: String? = nil
+        #endif
+        return BackupLeftOutBases.songsWithMissingBase(songs, includeAudio: includeAudio) { filename in
+            if filename == firstWithBase { return false }
+            return FileManager.default.fileExists(atPath: base.appendingPathComponent(filename).path)
+        }
+    }
+
     @MainActor
     static func estimatedAudioSize(for songs: [Song], store: QBeatsStore) -> Int64 {
         guard let base = store.backtracksFolderURL else { return 0 }

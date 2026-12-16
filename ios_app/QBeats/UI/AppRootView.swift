@@ -1,5 +1,6 @@
 import SwiftUI
 import os
+import UniformTypeIdentifiers
 
 struct AppRootView: View {
     @EnvironmentObject var audioEngine: AudioEngine
@@ -10,6 +11,8 @@ struct AppRootView: View {
     /// (iOS 16 dà solo il valore NUOVO). Serve a sapere DA DOVE si viene, così
     /// il handler può fermare l'audio quando la transizione LASCIA `.qLive`.
     @State private var previousScreen: Screen = .home
+    /// A464 (mandato A464, par. 2.1 a) — il selettore dei file della strada «Restore from backup».
+    @ObservedObject private var restoreSession = LibraryRestoreSession.shared
 
     /// Routing top-level della Home: commutazione di schermata (NON push).
     /// Nodo A N1b: Q-Live è una schermata dell'enum come Q-Stage — la porta
@@ -62,6 +65,13 @@ struct AppRootView: View {
         // l'avviso e' `CatalogAlertPresenter` (UI/Components/AlertCardWindow.swift), in una finestra sua.
         .background {
             CatalogAlertConditions(queue: QBeatsStore.shared.alerts, inQLive: screen == .qLive)
+        }
+        // A464 (mandato A464, par. 2.1 a) — «Restore from backup», da L1 o dagli schermi vuoti di Q-Stage: il selettore
+        // dei file di iOS, solo il tipo .qbeats (com.bullfrog.qbeats.backup, dichiarato in ios_app/project.yml). Il file
+        // scelto lo legge il negozio (`QBeatsStore.restorePicked`).
+        .fileImporter(isPresented: $restoreSession.isPickerOpen,
+                      allowedContentTypes: [UTType("com.bullfrog.qbeats.backup")].compactMap { $0 }) { result in
+            Task { @MainActor in await QBeatsStore.shared.restorePicked(result) }
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true

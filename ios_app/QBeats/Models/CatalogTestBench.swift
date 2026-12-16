@@ -18,6 +18,10 @@ enum CatalogTestBenchCase: String, CaseIterable, Sendable {
     case songsBroken        // 2b · songs.json con JSON non valido
     case setlistsRemoved    // 2c · setlists.json tolto (solo se songs.json c'e')
     case backtracksBroken   // 2d · backtracks.json con JSON non valido (solo con songs.json e setlists.json)
+    /// A464 (mandato A464, par. 2.9) — 2e · Temporaneo rimasto: con songs.json e setlists.json presenti, scrive
+    /// «.songs.json.<UUID>.tmp» col contenuto di songs.json e toglie songs.json (come un replaceItem fallito con la
+    /// destinazione sparita). Alla riapertura il par. 2.6 deve rimettere songs.json, senza L1.
+    case leftoverTemporary
 }
 
 enum CatalogTestBenchAction: Equatable, Sendable {
@@ -35,9 +39,27 @@ struct CatalogTestBenchOutcome: Equatable, Sendable {
 }
 
 /// La copia messa da parte: i byte dei file copiati e i nomi in assenti.txt.
+/// A464 (par. 2.9) — una base della cartella delle basi: il nome, i byte, lo sha256 corto.
+struct CatalogTestBenchBase: Equatable, Sendable {
+    let name: String
+    let bytes: Int
+    let hash: String
+}
+
+/// A464 (par. 2.9) — la cartella delle basi registrata a «1».
+enum CatalogTestBenchBases: Equatable, Sendable {
+    /// La copia e' di prima di A464: la cartella delle basi non e' registrata, «3» non la tocca.
+    case notRecorded
+    case absent
+    case present([CatalogTestBenchBase])
+}
+
 struct CatalogTestBenchCopy: Equatable, Sendable {
     let files: [CatalogFile: Data]
     let absent: [CatalogFile]
+    /// A464 (par. 2.9): la cartella delle basi a «1», e le cartelle di MessiDaParte che c'erano a «1».
+    var bases: CatalogTestBenchBases = .notRecorded
+    var asideFolders: [String] = []
 }
 
 /// Lo stato dei file in un momento.
@@ -48,6 +70,8 @@ struct CatalogTestBenchSnapshot: Equatable, Sendable {
     let copy: CatalogTestBenchCopy?
     /// I file di adesso uguali alla copia, byte per byte, assenza compresa.
     let equalsCopy: Bool
+    /// A464 (par. 2.9): la cartella delle basi adesso; nil se non c'e'.
+    var currentBases: [CatalogTestBenchBase]? = nil
 }
 
 /// Quali tasti si possono usare (ogni tasto spento quando la sua azione si rifiuterebbe).
@@ -76,6 +100,40 @@ enum CatalogTestBench {
         dataFolder.appendingPathComponent(copyFolderName, isDirectory: true)
     }
 
+    // MARK: A464 (mandato A464, par. 2.9) — la cartella delle basi e le cartelle di MessiDaParte
+
+    /// Il nome della lista delle cartelle di MessiDaParte che c'erano a «1»; la sua presenza nella copia dice che la
+    /// copia registra anche la cartella delle basi.
+    static let asideListName = "messidaparte.txt"
+    static let basesFolderName = LibraryAsideRule.backtracksFolderName
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    /// Le basi di una cartella delle basi, in ordine di nome; nil se la cartella non c'e'.
+    static func readBases(_ basesFolder: URL) -> [CatalogTestBenchBase]? {
+        guard isDirectory(basesFolder) else { return nil }
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: basesFolder.path)) ?? []).sorted()
+        return names.map { name in
+            let data = (try? Data(contentsOf: basesFolder.appendingPathComponent(name))) ?? Data()
+            return CatalogTestBenchBase(name: name, bytes: data.count, hash: shortHash(data))
+        }
+    }
+
+    /// Le cartelle di MessiDaParte adesso, in ordine di nome.
+    static func asideFolderNames(_ dataFolder: URL) -> [String] {
+        let parent = dataFolder.appendingPathComponent(LibraryAsideRule.parentFolderName, isDirectory: true)
+        return ((try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []).sorted()
+    }
+
+    static func basesLines(_ bases: [CatalogTestBenchBase]?, indent: String) -> [String] {
+        guard let bases else { return [indent + "\(basesFolderName): assente"] }
+        return [indent + "\(basesFolderName): \(bases.count) file"]
+            + bases.map { indent + "  \($0.name): \($0.bytes) B · sha256 \($0.hash)" }
+    }
+
     // MARK: Lettura
 
     /// I file del catalogo presenti in una cartella (dall'elenco della cartella), coi loro byte.
@@ -98,7 +156,29 @@ enum CatalogTestBench {
               let listData = try? Data(contentsOf: folder.appendingPathComponent(absentListName)),
               let list = String(data: listData, encoding: .utf8) else { return nil }
         let absent = list.split(separator: "\n").compactMap { CatalogFile(rawValue: String($0)) }
-        return CatalogTestBenchCopy(files: files, absent: absent)
+        var copy = CatalogTestBenchCopy(files: files, absent: absent)
+        // A464 (par. 2.9): con la lista di MessiDaParte la copia registra anche la cartella delle basi.
+        if let asideData = try? Data(contentsOf: folder.appendingPathComponent(asideListName)),
+           let asideList = String(data: asideData, encoding: .utf8) {
+            copy.asideFolders = asideList.split(separator: "\n").map(String.init)
+            // La cartella delle basi c'era a «1» se la copia ne ha una sua; se no, a «1» non c'era.
+            if let saved = readBases(folder.appendingPathComponent(basesFolderName, isDirectory: true)) {
+                copy.bases = .present(saved)
+            } else {
+                copy.bases = .absent
+            }
+        }
+        return copy
+    }
+
+    /// A464 (par. 2.9): le basi di adesso uguali a quelle registrate a «1» (vero se la copia non le registra).
+    static func basesMatch(_ current: [CatalogTestBenchBase]?, _ copy: CatalogTestBenchCopy?) -> Bool {
+        guard let copy else { return false }
+        switch copy.bases {
+        case .notRecorded: return true
+        case .absent: return current == nil
+        case .present(let saved): return current == saved
+        }
     }
 
     /// Uguali byte per byte, assenza compresa: ogni file e' nella copia coi suoi byte, o e' in assenti.txt e manca.
@@ -119,7 +199,10 @@ enum CatalogTestBench {
     static func snapshot(dataFolder: URL) -> CatalogTestBenchSnapshot {
         let current = readFiles(in: dataFolder)
         let copy = readCopy(dataFolder)
-        return CatalogTestBenchSnapshot(current: current, copy: copy, equalsCopy: matches(current, copy))
+        let bases = readBases(dataFolder.appendingPathComponent(basesFolderName, isDirectory: true))
+        return CatalogTestBenchSnapshot(current: current, copy: copy,
+                                        equalsCopy: matches(current, copy) && basesMatch(bases, copy),
+                                        currentBases: bases)
     }
 
     // MARK: Lo stato e i tasti
@@ -141,6 +224,7 @@ enum CatalogTestBench {
         } else {
             lines.append("cartella dei dati: elenco non riuscito")
         }
+        lines.append(contentsOf: basesLines(snapshot.currentBases, indent: ""))
         if let copy = snapshot.copy {
             lines.append("copia (\(copyFolderName)):")
             for file in CatalogFile.allCases where copy.files[file] != nil {
@@ -148,6 +232,11 @@ enum CatalogTestBench {
             }
             let absent = copy.absent.map(\.rawValue).joined(separator: ", ")
             lines.append("  assenti: " + (absent.isEmpty ? "nessuno" : absent))
+            switch copy.bases {
+            case .notRecorded: lines.append("  \(basesFolderName): non registrata (copia di prima di A464)")
+            case .absent: lines.append(contentsOf: basesLines(nil, indent: "  "))
+            case .present(let saved): lines.append(contentsOf: basesLines(saved, indent: "  "))
+            }
             lines.append("  uguale ai file di adesso: " + (snapshot.equalsCopy ? "si" : "no"))
         } else {
             lines.append("copia: nessuna copia")
@@ -166,7 +255,8 @@ enum CatalogTestBench {
             setAside: writeMode == .tutto && !hasCopy && snapshot.current != nil,
             breaks: [.songsEmpty: fromCopy, .songsBroken: fromCopy,
                      .setlistsRemoved: fromCopy && songs,
-                     .backtracksBroken: fromCopy && songs && setlists],
+                     .backtracksBroken: fromCopy && songs && setlists,
+                     .leftoverTemporary: fromCopy && songs && setlists],
             restore: hasCopy,
             removeCopy: fromCopy)
     }
@@ -202,12 +292,23 @@ enum CatalogTestBench {
                 try data.write(to: folder.appendingPathComponent(file.rawValue))
             }
             let absent = CatalogFile.allCases.filter { current[$0] == nil }.map(\.rawValue)
+            // A464 (par. 2.9): anche la cartella delle basi (copiata se c'e'; se non c'e', la copia non ne ha una) e le
+            // cartelle di MessiDaParte che ci sono adesso (quelle nate dopo, «3» le toglie). La lista degli assenti resta
+            // quella dei tre file.
+            let basesFolder = dataFolder.appendingPathComponent(basesFolderName, isDirectory: true)
+            if isDirectory(basesFolder) {
+                try FileManager.default.copyItem(at: basesFolder,
+                                                 to: folder.appendingPathComponent(basesFolderName, isDirectory: true))
+            }
             let list = absent.isEmpty ? "" : absent.joined(separator: "\n") + "\n"
             try Data(list.utf8).write(to: folder.appendingPathComponent(absentListName))
+            let asideNames = asideFolderNames(dataFolder)
+            let asideList = asideNames.isEmpty ? "" : asideNames.joined(separator: "\n") + "\n"
+            try Data(asideList.utf8).write(to: folder.appendingPathComponent(asideListName))
         } catch {
             return CatalogTestBenchOutcome(done: false, text: "Copia non riuscita: \(error). I file veri non sono toccati.")
         }
-        guard matches(readFiles(in: dataFolder), readCopy(dataFolder)) else {
+        guard snapshot(dataFolder: dataFolder).equalsCopy else {
             return CatalogTestBenchOutcome(done: false, text: "La copia riletta NON e' uguale ai file veri. I file veri non sono toccati: guarda lo stato.")
         }
         return CatalogTestBenchOutcome(done: true, text: "File veri messi da parte in \(copyFolderName): copia riletta uguale, byte per byte.")
@@ -241,6 +342,13 @@ enum CatalogTestBench {
                     return CatalogTestBenchOutcome(done: false, text: "Rifiutato: servono songs.json e setlists.json (senza, il caricamento da' «niente» e non «senza-basi»).")
                 }
                 try brokenJSON.write(to: backtracks)
+            case .leftoverTemporary:
+                guard let songsData = current[.songs], current[.setlists] != nil else {
+                    return CatalogTestBenchOutcome(done: false, text: "Rifiutato: servono songs.json e setlists.json.")
+                }
+                let temporary = dataFolder.appendingPathComponent(CatalogTemporaryRule.name(for: .songs))
+                try songsData.write(to: temporary)
+                try FileManager.default.removeItem(at: songs)
             }
         } catch {
             return CatalogTestBenchOutcome(done: false, text: "Non riuscito: \(error). Guarda lo stato; «3 · Rimetti i file veri» rimette la copia.")
@@ -251,6 +359,7 @@ enum CatalogTestBench {
         case .songsBroken: what = "songs.json ora ha un JSON non valido."
         case .setlistsRemoved: what = "setlists.json tolto."
         case .backtracksBroken: what = "backtracks.json ora ha un JSON non valido."
+        case .leftoverTemporary: what = "songs.json tolto; il suo contenuto e' in un temporaneo «.songs.json.<UUID>.tmp»."
         }
         return CatalogTestBenchOutcome(done: true, text: what + " " + afterBreakHint)
     }
@@ -260,6 +369,7 @@ enum CatalogTestBench {
         guard let copy = readCopy(dataFolder) else {
             return CatalogTestBenchOutcome(done: false, text: "Rifiutato: nessuna copia.")
         }
+        var removedAside: [String] = []
         do {
             for file in CatalogFile.allCases {
                 let url = dataFolder.appendingPathComponent(file.rawValue)
@@ -269,13 +379,40 @@ enum CatalogTestBench {
                     try FileManager.default.removeItem(at: url)
                 }
             }
+            // A464 (mandato A464, par. 2.9): la cartella delle basi com'era a «1», e via le cartelle di MessiDaParte nate
+            // dopo «1» (le conosce per nome: sono prove). Le cartelle che c'erano a «1» restano.
+            let basesFolder = dataFolder.appendingPathComponent(basesFolderName, isDirectory: true)
+            switch copy.bases {
+            case .notRecorded:
+                break
+            case .absent:
+                if FileManager.default.fileExists(atPath: basesFolder.path) {
+                    try FileManager.default.removeItem(at: basesFolder)
+                }
+            case .present:
+                if FileManager.default.fileExists(atPath: basesFolder.path) {
+                    try FileManager.default.removeItem(at: basesFolder)
+                }
+                try FileManager.default.copyItem(at: copyFolder(dataFolder).appendingPathComponent(basesFolderName,
+                                                                                                    isDirectory: true),
+                                                 to: basesFolder)
+            }
+            if copy.bases != .notRecorded {
+                let parent = dataFolder.appendingPathComponent(LibraryAsideRule.parentFolderName, isDirectory: true)
+                for name in asideFolderNames(dataFolder) where !copy.asideFolders.contains(name) {
+                    try FileManager.default.removeItem(at: parent.appendingPathComponent(name, isDirectory: true))
+                    removedAside.append(name)
+                }
+            }
         } catch {
             return CatalogTestBenchOutcome(done: false, text: "Non riuscito: \(error). La copia resta: riprova.")
         }
-        guard matches(readFiles(in: dataFolder), copy) else {
-            return CatalogTestBenchOutcome(done: false, text: "I file rimessi NON sono uguali alla copia: guarda lo stato. La copia resta.")
+        let after = snapshot(dataFolder: dataFolder)
+        let removed = removedAside.isEmpty ? "nessuna" : removedAside.joined(separator: ", ")
+        guard after.equalsCopy else {
+            return CatalogTestBenchOutcome(done: false, text: "I file rimessi NON sono uguali alla copia: guarda lo stato. La copia resta. Stato uguale a quello registrato a «1»: NO. Cartelle di MessiDaParte tolte: \(removed).")
         }
-        return CatalogTestBenchOutcome(done: true, text: "File veri rimessi: uguali alla copia, byte per byte. La copia resta. " + afterRestoreHint)
+        return CatalogTestBenchOutcome(done: true, text: "File veri rimessi: uguali alla copia, byte per byte. Stato uguale a quello registrato a «1»: si. Cartelle di MessiDaParte tolte: \(removed). La copia resta. " + afterRestoreHint)
     }
 
     /// e) TOGLI LA COPIA: solo coi file di adesso uguali alla copia.

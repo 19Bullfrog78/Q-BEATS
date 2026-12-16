@@ -39,7 +39,8 @@ final class CatalogTestFolder {
         ((try? FileManager.default.contentsOfDirectory(atPath: data.path)) ?? []).sorted()
     }
 
-    /// I file temporanei della scrittura (`.<UUID>.tmp`) rimasti nella cartella dei dati.
+    /// I file temporanei della scrittura (`.<UUID>.tmp`; da A464 `.<nome del file>.<UUID>.tmp`) rimasti nella cartella dei
+    /// dati.
     func temporaryFiles() -> [String] {
         names().filter { $0.hasPrefix(".") && $0.hasSuffix(".tmp") }
     }
@@ -284,8 +285,9 @@ final class CatalogTestDisk: @unchecked Sendable {
         CatalogDiskIO(
             listDirectory: { [self] directory in try self.list(directory) },
             readFile: { [self] file in self.read(file) },
-            writeFile: { [self] data, destination, removeTemporaryIfDestinationGone, replace in
-                self.write(data, destination, removeTemporaryIfDestinationGone, replace)
+            // A464 (mandato A464, par. 2.6): il temporaneo arriva gia' scritto; qui il suo replaceItem, come prima contato.
+            writeFile: { [self] data, destination, temporary, removeTemporaryIfDestinationGone, replace in
+                self.write(data, destination, temporary, removeTemporaryIfDestinationGone, replace)
             },
             replaceItem: { [self] destination, temporary in try self.replace(destination, temporary) })
     }
@@ -318,7 +320,7 @@ final class CatalogTestDisk: @unchecked Sendable {
         return result
     }
 
-    private func write(_ data: Data, _ destination: URL, _ removeTemporaryIfDestinationGone: Bool,
+    private func write(_ data: Data, _ destination: URL, _ temporary: URL, _ removeTemporaryIfDestinationGone: Bool,
                        _ replace: CatalogDiskIO.ReplaceStep) -> CatalogFileWriteResult {
         let begin: Int = locked {
             sequence += 1
@@ -332,7 +334,7 @@ final class CatalogTestDisk: @unchecked Sendable {
         gate?.blockHere()
         let result = CatalogDiskIO.coordinatedWrite(data, to: destination,
                                                     removeTemporaryIfDestinationGone: removeTemporaryIfDestinationGone,
-                                                    replace: replace)
+                                                    replace: replace, temporary: temporary)
         locked {
             sequence += 1
             _writes.append(CatalogTestWrite(file: destination.lastPathComponent, data: data,
@@ -375,7 +377,8 @@ extension XCTestCase {
     @MainActor
     func makeCatalogPersistence(folder: URL, io: CatalogDiskIO = .live, memory: CatalogTestMemory,
                                 alerts: CatalogAlertQueue? = nil, log: CatalogTestLog? = nil,
-                                providerCalls: CatalogTestCounter? = nil) -> CatalogPersistence {
+                                providerCalls: CatalogTestCounter? = nil,
+                                files: LibraryFileSystem = .live) -> CatalogPersistence {
         CatalogPersistence(
             folderProvider: {
                 providerCalls?.increment()
@@ -385,7 +388,23 @@ extension XCTestCase {
             memory: memory.access,
             alerts: alerts,
             diskPriority: .userInitiated,   // A448: la priorita' del banco (CatalogPersistence.diskPriority)
-            log: { event in log?.events.append(event) })
+            log: { event in log?.events.append(event) },
+            files: files)   // A464: gli spostamenti delle messe da parte (uno che fallisce a comando, nel banco)
+    }
+
+    /// A464 (mandato A464, par. 2.5) — aspetta che le riletture di backtracks.json finite siano almeno `count`, con un
+    /// tempo massimo di 60 s (come le altre attese del banco): una rottura fa cadere la prova col suo nome.
+    @MainActor
+    func waitForBacktracksRereads(_ store: CatalogPersistence, _ count: Int,
+                                  file: StaticString = #filePath, line: UInt = #line) async {
+        let deadline = Date().addingTimeInterval(60)
+        while store.completedBacktracksRereads < count {
+            guard Date() < deadline else {
+                XCTFail("la rilettura di backtracks.json non e' finita in 60 s", file: file, line: line)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
     }
 
     /// A443 seguito-2 — il tempo massimo per l'inizio di una lettura fermata da `armReadGate` (`gate.started`): lo

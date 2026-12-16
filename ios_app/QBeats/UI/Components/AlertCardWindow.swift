@@ -109,6 +109,32 @@ final class CatalogAlertPresenter {
             store.returnToRealData()
         }
         store.alerts.confirm(item.id)
+        // A464 (mandato A464, par. 2.1) — le strade di L1 e le loro conferme. Chiusa la scheda: «Restore from backup» apre
+        // il selettore dei file, «Start new library» la conferma; nelle conferme «Restore» e «Start new library» fanno la
+        // strada, «Cancel» la lascia stare. «Not now» fa quello che faceva «OK». Sul filo principale.
+        switch action {
+        case .restoreFromBackup:
+            store.openRestorePicker(from: "L1")
+            return
+        case .startNewLibrary:
+            store.askNewLibrary(from: "L1")
+            return
+        case .restore:
+            if let prompt = item.restore {
+                Task { @MainActor in await store.restoreLibrary(prompt.id) }
+            }
+            return
+        case .confirmNewLibrary:
+            Task { @MainActor in await store.startNewLibrary() }
+            return
+        case .cancel:
+            if let prompt = item.restore {
+                store.cancelRestore(prompt.id)
+                return
+            }
+        case .ok, .backToMyData, .delete, .notNow:
+            break
+        }
         // A456 (mandato A456, par. 2.1, 2.2) — la conferma di una cancellazione: chiusa la scheda, «Delete» chiede la
         // cancellazione al negozio (dal cancello; un rifiuto lo dice l'avviso di oggi, dopo), «Cancel» la lascia stare.
         // Sul filo principale (questa classe e' @MainActor).
@@ -118,7 +144,7 @@ final class CatalogAlertPresenter {
             Task { @MainActor in await store.confirmDeletion(deletion.target) }
         case .cancel:
             store.cancelDeletion(deletion.target)
-        case .ok, .backToMyData:
+        case .ok, .backToMyData, .restoreFromBackup, .startNewLibrary, .notNow, .restore, .confirmNewLibrary:
             break
         }
     }

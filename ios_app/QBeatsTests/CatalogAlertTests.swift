@@ -251,6 +251,10 @@ final class CatalogAlertTests: XCTestCase {
         let tutto = CatalogAlertQueue()
         tutto.receiveLoad(mode: .niente, isRetry: false)
         tutto.receiveLoad(mode: .tutto, isRetry: true)
+        // A464 (mandato A464, par. 2.5): l'L1 a schermo resta fino al suo tasto. Prima: «XCTAssertEqual(tutto.items.map(
+        // \.kind), [])».
+        XCTAssertEqual(tutto.items.map(\.kind), [.l1])
+        if let id = tutto.visible?.id { tutto.confirm(id) }
         XCTAssertEqual(tutto.items.map(\.kind), [])
         let senzaBasi = CatalogAlertQueue()
         senzaBasi.receiveLoad(mode: .niente, isRetry: false)
@@ -271,8 +275,12 @@ final class CatalogAlertTests: XCTestCase {
         XCTAssertEqual(tutto.visible?.kind, .l1)
         tutto.setLoadBusy(true)
         tutto.receiveLoad(mode: .tutto, isRetry: true)
+        // A464 (mandato A464, par. 2.5): l'L1 a schermo resta fino al suo tasto, come S1. Prima: items [] e «XCTAssertNil(
+        // tutto.visible, "L1 tolto anche dallo schermo")».
+        XCTAssertEqual(tutto.items.map(\.kind), [.l1])
+        XCTAssertEqual(tutto.visible?.kind, .l1, "L1 a schermo resta fino al suo tasto")
+        if let id = tutto.visible?.id { tutto.confirm(id) }
         XCTAssertEqual(tutto.items.map(\.kind), [])
-        XCTAssertNil(tutto.visible, "L1 tolto anche dallo schermo")
 
         let senzaBasi = CatalogAlertQueue()
         senzaBasi.receiveLoad(mode: .niente, isRetry: false)

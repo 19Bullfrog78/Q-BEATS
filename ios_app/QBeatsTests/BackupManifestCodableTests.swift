@@ -4,8 +4,12 @@ import XCTest
 // Il manifest è la FONTE-DI-VERITÀ del restore: uno schema-break qui =
 // restore rotto per ogni .qbeats esistente. Fixture LETTERALI a mano (MAI
 // dall'encoder — anti-circolare §7); Date SEMPRE con .iso8601 su encoder E
-// decoder (stessa config di store [coordinatedRead/Write] e manager
+// decoder (stessa config di store [CatalogDiskIO.readCatalogFile e
+// CatalogDiskIO.encode, Models/CatalogPersistence.swift] e manager
 // [makeEncoder/makeDecoder] — numeri-riga evitati: slittano). FS2 = VECCHIO
+// ⚠️ CORRETTO A464 (TD-commenti-falsi-e-codice-morto-dopo-a443) — prima
+// «stessa config di store [coordinatedRead/Write]»: da A443 le funzioni sono
+// CatalogDiskIO.readCatalogFile e CatalogDiskIO.encode.
 // senza chiave "backtracks" → decode OK, nil. FS3′ = round-trip col campo
 // nuovo + PIN esclusione `extractedDir`. FS4 = semantica `?? []` (il ramo
 // backup-vecchio del restore, in miniatura) + letterale col campo nuovo.

@@ -21,6 +21,10 @@ import SwiftUI
 //    al 45%, scritta #ff8a80, 600), quello che si tocca senza leggere (senza fondo e senza bordo, bianco 700, in fondo).
 //    Non cambiano: testi, icone, ordine e ruoli dei tasti, lo scorrimento, il testo grande, VoiceOver (la scheda
 //    modale, il titolo intestazione).
+//    ⚠️ CORRETTO A464 seguito 2 (16/12/2026; seguito 2, 2.1; CD012 §2, A1, firmato da Mauro il 15/12): qui sopra «del suo
+//    colore al 12% (rosso #ff3b30) o al 10% (ambra #f5b820), bordo al 30%» non basta piu'. Il riquadro prende la famiglia
+//    di colore del simbolo (`AlertCardIconFamily`, Models/AlertCard.swift): ambra #f5b820 al 10%, rosso #ff3b30 al 12%,
+//    verde #28cd41 al 10%, col bordo al 30%; bianco al 6% col bordo al 14% (`QStageTheme.line2`); bordo spesso 1,5 × sf.
 struct AlertCardView: View {
     let content: AlertCardContent
     /// Il tasto toccato, nell'ordine di `content.buttons`.
@@ -101,9 +105,12 @@ struct AlertCardView: View {
     }
 
     /// L'icona nel riquadro: rosso (#ff3b30) al 12% o ambra (#f5b820) al 10%, bordo al 30%. Il simbolo col suo colore.
+    /// ⚠️ CORRETTO A464 seguito 2 (seguito 2, 2.1; CD012 §2, A1): il riquadro e' quello della famiglia dell'icona
+    /// (`AlertCardIconFamily`: il colore pieno, il fondo e il bordo); prima il tono si sceglieva confrontando il colore
+    /// del simbolo con quello dell'attenzione, e tutto quello che non era ambra andava nel riquadro rosso.
     private func iconBadge(_ sf: CGFloat) -> some View {
-        let amber = content.icon.colorHex == AlertCardIcon.attention.colorHex
-        let tone = amber ? QStageTheme.amber : QStageTheme.stop
+        let family = content.icon.family
+        let tone = Color(hex: family.fullHex)
         let shape = RoundedRectangle(cornerRadius: 16 * sf, style: .continuous)
         return Image(systemName: content.icon.systemName)
             .resizable()
@@ -111,8 +118,8 @@ struct AlertCardView: View {
             .frame(width: 26 * sf, height: 26 * sf)
             .foregroundColor(Color(hex: content.icon.colorHex))
             .frame(width: 52 * sf, height: 52 * sf)
-            .background(shape.fill(tone.opacity(amber ? 0.10 : 0.12)))
-            .overlay(shape.strokeBorder(tone.opacity(0.30), lineWidth: 1.5 * sf))
+            .background(shape.fill(tone.opacity(family.fillOpacity)))
+            .overlay(shape.strokeBorder(tone.opacity(family.strokeOpacity), lineWidth: 1.5 * sf))
             .accessibilityHidden(true)
     }
 

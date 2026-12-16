@@ -183,9 +183,12 @@ final class CatalogGuardTests: XCTestCase {
 
     @MainActor
     func testGuardB2_DatiDiProvaPrimaDiBasiNonCaricate() async throws {
+        // A464 (mandato A464, par. 2.3): «senza-basi» nasce ora solo da una lettura di backtracks.json che fallisce; un
+        // JSON rotto si mette da parte da solo. Prima: «backtracks: D.brokenJSON».
         let scene = try self.scene(songs: D.bytes(songs: [D.song("Alba")]), setlists: D.bytes(setlists: []),
-                              backtracks: D.brokenJSON)
+                              backtracks: D.bytes(backtracks: []))
         defer { scene.folder.remove() }
+        scene.disk.setReadFails([CatalogFile.backtracks.rawValue])
         await load(scene)
         XCTAssertEqual(scene.store.writeMode, .senzaBasi)
         await loadFake(scene)
@@ -406,9 +409,11 @@ final class CatalogGuardTests: XCTestCase {
     /// Con senza-basi il ritorno non mette niente in fila.
     @MainActor
     func testGuardF4_SenzaBasiNienteDiNuovo() async throws {
+        // A464 (par. 2.3): «senza-basi» da una lettura che fallisce. Prima: «backtracks: D.brokenJSON».
         let scene = try self.scene(songs: D.bytes(songs: [D.song("Alba")]), setlists: D.bytes(setlists: []),
-                              backtracks: D.brokenJSON)
+                              backtracks: D.bytes(backtracks: []))
         defer { scene.folder.remove() }
+        scene.disk.setReadFails([CatalogFile.backtracks.rawValue])
         await load(scene)
         guard let first = scene.alerts.visible else { return XCTFail("L2 a schermo") }
         XCTAssertEqual(first.kind, .l2)
@@ -557,8 +562,10 @@ final class CatalogGuardTests: XCTestCase {
 
     func testGuardI_TestiDegliAvvisi() {
         let expected: [(CatalogAlertKind, String, String, String, [String])] = [
+            // A464 (mandato A464, par. 2.1): L1 porta le sue tre strade. Prima: ["OK safe"].
             (.l1, "Library not loaded", "Your songs and shows can't be read. Q-BEATS won't change them.",
-             "exclamationmark.triangle #f5b820", ["OK safe"]),
+             "exclamationmark.triangle #f5b820",
+             ["Restore from backup normal", "Start new library normal", "Not now safe"]),
             (.l2, "Backing track data not loaded", "Songs and shows are saved as usual. Import is off until it loads.",
              "exclamationmark.triangle #f5b820", ["OK safe"]),
             (.r1, "Not saved", "Library not loaded.", "nosign #ff8a80", ["OK safe"]),

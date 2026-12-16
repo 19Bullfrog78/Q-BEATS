@@ -11,6 +11,8 @@ struct QBeatsApp: App {
     // vive in `ImportSheetPresence.shared`, cosi' la porta del pedale lo legge vivo. Gli stessi scrittori negli stessi
     // momenti: l'apertura da `onOpenURL` qui sotto e la chiusura del foglio, attraverso il binding del foglio.
     @StateObject private var importSheet = ImportSheetPresence.shared
+    /// A464 (mandato A464, par. 2.1 a) — il risultato del ripristino partito dal selettore va nel foglio dell'import.
+    @ObservedObject private var restoreSession = LibraryRestoreSession.shared
 
     var body: some Scene {
         WindowGroup {
@@ -45,8 +47,11 @@ struct QBeatsApp: App {
                         ExternalFileIntake.shared.sweepInboxLeftovers()
                     }
                 }
+                // A464 (mandato A464, par. 2.1 a e 2.4) — nello stesso foglio, il risultato di un ripristino partito dal
+                // selettore («Library restored»), prima del backup aperto da fuori. La cartella estratta di un backup vive
+                // quanto il foglio: la toglie la chiusura del foglio, in ogni modo (ImportView).
                 .sheet(isPresented: $importSheet.isOpen) {
-                    if let manifest = pendingImportManifest {
+                    if let manifest = restoreSession.sheetManifest ?? pendingImportManifest {
                         ImportView(manifest: manifest, store: QBeatsStore.shared)
                     }
                 }
@@ -142,9 +147,7 @@ struct QBeatsApp: App {
             intake.removeIfInInbox(url, after: "letto")
             // Le condizioni si rileggono dopo la lettura (uno show aperto nel frattempo).
             if let block = externalFileBlock(countingAFileBeingRead: false) {
-                if let extracted = manifest.extractedDir {
-                    try? FileManager.default.removeItem(at: extracted)
-                }
+                QBeatsBackupManager.removeExtracted(manifest, where: "file-da-fuori-non-aperto")
                 refuseExternalFile(block)
                 return
             }
@@ -171,8 +174,15 @@ struct QBeatsApp: App {
         #else
         let debugPageOpen = false
         #endif
-        let sheetOpen = ImportSheetPresence.shared.isOpen
-            || (countingAFileBeingRead && ExternalFileIntake.shared.isReading)
+        // A464 SEGUITO 2 (16/12/2026; risposta al fermo del seguito 2, 1.3; Models/RestorePendingRule.swift) — un
+        // ripristino in sospeso (la conferma «Restore this backup?» aperta) o in corso conta come un backup gia' aperto:
+        // B2, e il file non si legge.
+        let restore = LibraryRestoreSession.shared
+        let sheetOpen = RestorePendingRule.importSheetCountsAsOpen(
+            sheetOpen: ImportSheetPresence.shared.isOpen,
+            fileBeingRead: countingAFileBeingRead && ExternalFileIntake.shared.isReading,
+            restorePending: restore.pending != nil,
+            restoreRunning: restore.runningDir != nil)
         return ExternalFileDecision.block(inQLive: QBeatsStore.shared.alerts.isInQLive,
                                           roomHasShow: QLiveShowPresence.shared.isShowOpen,
                                           importSheetOpen: sheetOpen,

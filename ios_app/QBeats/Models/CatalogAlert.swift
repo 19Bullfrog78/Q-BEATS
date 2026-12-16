@@ -73,6 +73,39 @@ enum CatalogText {
     static let pedalResetMessage = "Your pedal setup couldn't be read."
     static let settingsAndPedalResetTitle = "Settings and pedal reset"
     static let settingsAndPedalResetMessage = "They couldn't be read. Defaults are back."
+
+    // A464 (15/12/2026; mandato A464, par. 2.1, 2.7) — la via d'uscita da L1. TESTO CD006 _3, §3, L1, I1, 6.1, 6.2 ed E2,
+    // firmato da Mauro il 29/11. Il singolare «1 song» e «1 show» e' una decisione del referee (mandato A464, par. 2.1),
+    // come gia' fa l'app («1 song not imported», Models/AdmissibilityText.swift).
+    // L1 — i tre tasti
+    static let restoreFromBackup = "Restore from backup"
+    static let startNewLibrary = "Start new library"
+    static let notNow = "Not now"
+    // I1 — il tasto sotto la riga
+    static let restoreFromThisBackup = "Restore from this backup"
+    // 6.1 a — la conferma, il tasto, il titolo del risultato, il non riuscito
+    static let restoreConfirmTitle = "Restore this backup?"
+    static let restoreButton = "Restore"
+    static let libraryRestoredTitle = "Library restored"
+    static let restoreFailedTitle = "Couldn't restore"
+    // 6.1 b — la conferma, la riuscita, il non riuscito
+    static let newLibraryConfirmTitle = "Start a new library?"
+    static let newLibraryConfirmMessage = "It starts empty. Your unreadable library is set aside, not deleted."
+    static let newLibraryReadyTitle = "New library ready"
+    static let newLibraryFailedTitle = "Couldn't start a new library"
+    // 6.1 — il messaggio dei due «Couldn't ...»
+    static let nothingChangedTryAgain = "Nothing changed. Try again."
+    // 6.2 in Q-Live — il testo dello schermo vuoto (il titolo e' libraryNotLoadedTitle)
+    static let fixItInQStage = "Fix it in Q-Stage. Or just start the metronome below."
+    // E2 — il backup fatto con la scrittura «senza-basi»
+    static let exportWithoutBacktrackData = "This backup leaves out the backing track data."
+
+    /// 6.1 a — «<N> songs, <M> shows. Your unreadable library is set aside, not deleted.»
+    static func restoreConfirmMessage(songs: Int, shows: Int) -> String {
+        let songWord = songs == 1 ? "song" : "songs"
+        let showWord = shows == 1 ? "show" : "shows"
+        return "\(songs) \(songWord), \(shows) \(showWord). Your unreadable library is set aside, not deleted."
+    }
 }
 
 /// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate
@@ -145,14 +178,32 @@ enum CatalogAlertKind: String, Sendable {
     case settingsReset = "6.6-impostazioni"
     case pedalReset = "6.6-pedale"
     case settingsAndPedalReset = "6.6-impostazioni-e-pedale"
+    // A464 (mandato A464, par. 2.1) — le conferme e gli esiti delle due strade di L1. Rispondono a un gesto: come B1, B2 e
+    // 6.3 non stanno nella fila e vanno a schermo subito, anche sopra il foglio dell'import (il tasto sotto I1).
+    case restoreConfirm = "6.1-a-conferma"
+    case restoreFailed = "6.1-a-non-riuscito"
+    case newLibraryConfirm = "6.1-b-conferma"
+    case newLibraryReady = "6.1-b-riuscita"
+    case newLibraryFailed = "6.1-b-non-riuscita"
 
     /// A462 (mandato A462, par. 2.6; decisione del referee del 13/12, D5) — B1, B2 e 6.3 sono eccezioni alla fila: vanno a
     /// schermo subito, sopra il player, sopra il foglio aperto, sopra Q-Live (`CatalogAlertQueue.showImmediately`).
     var isImmediate: Bool {
         switch self {
-        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return true
+        case .fileShowOpen, .fileBackupOpen, .fileUnreadable,
+             .restoreConfirm, .restoreFailed, .newLibraryConfirm, .newLibraryReady, .newLibraryFailed: return true
         case .l1, .l2, .r1, .r2, .s1, .testData, .notDeleted, .deleteConfirm,
              .settingsReset, .pedalReset, .settingsAndPedalReset: return false
+        }
+    }
+
+    /// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.2; CD012, C5 e D3; decisione del referee in VERIFICA_REFEREE_CD012) —
+    /// le schede del file da fuori, B1, B2 e 6.3: fra loro una uguale non si rimette e una diversa prende il posto. Ogni
+    /// altra scheda «subito» esce solo col tocco di un suo tasto: se ne arriva un'altra la copre, e torna dopo.
+    var isFileNotice: Bool {
+        switch self {
+        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return true
+        default: return false
         }
     }
 
@@ -168,9 +219,16 @@ enum CatalogAlertKind: String, Sendable {
         case .settingsReset: return CatalogText.settingsResetTitle
         case .pedalReset: return CatalogText.pedalResetTitle
         case .settingsAndPedalReset: return CatalogText.settingsAndPedalResetTitle
+        case .restoreConfirm: return CatalogText.restoreConfirmTitle
+        case .restoreFailed: return CatalogText.restoreFailedTitle
+        case .newLibraryConfirm: return CatalogText.newLibraryConfirmTitle
+        case .newLibraryReady: return CatalogText.newLibraryReadyTitle
+        case .newLibraryFailed: return CatalogText.newLibraryFailedTitle
         }
     }
 
+    /// A464: «New library ready» non ha messaggio (CD006 _3, 6.1 b: «senza messaggio»); il messaggio della conferma
+    /// «Restore this backup?» porta i numeri del backup e sta nell'avviso in fila (`CatalogAlertItem.restore`).
     var message: String {
         switch self {
         case .l1: return CatalogText.libraryNotLoadedMessage
@@ -187,6 +245,10 @@ enum CatalogAlertKind: String, Sendable {
         case .settingsReset: return CatalogText.settingsResetMessage
         case .pedalReset: return CatalogText.pedalResetMessage
         case .settingsAndPedalReset: return CatalogText.settingsAndPedalResetMessage
+        case .restoreConfirm: return ""
+        case .restoreFailed, .newLibraryFailed: return CatalogText.nothingChangedTryAgain
+        case .newLibraryConfirm: return CatalogText.newLibraryConfirmMessage
+        case .newLibraryReady: return ""
         }
     }
 
@@ -197,34 +259,53 @@ enum CatalogAlertKind: String, Sendable {
         case .l1, .l2, .s1, .settingsReset, .pedalReset, .settingsAndPedalReset: return .attention
         case .r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileBackupOpen, .fileUnreadable: return .refused
         case .deleteConfirm: return .delete
+        // A464 (CD006 _3, §2, «Le icone»; 6.1): la freccia del tempo, il piu', la spunta, il divieto.
+        case .restoreConfirm: return .restore
+        case .newLibraryConfirm: return .newLibrary
+        case .newLibraryReady: return .done
+        case .restoreFailed, .newLibraryFailed: return .refused
         }
     }
 
-    /// I tasti, nell'ordine in cui si vedono: «OK» sempre in fondo. L1 porta solo «OK» fino al mandato 6, che costruisce
-    /// le sue due strade (mandato A448, par. 2.7).
+    /// I tasti, nell'ordine in cui si vedono: «OK» sempre in fondo.
+    /// ⚠️ CORRETTO A464 — qui sopra c'era «L1 porta solo «OK» fino al mandato 6, che costruisce le sue due strade (mandato
+    /// A448, par. 2.7)»: da A464 L1 porta le sue tre strade, «Restore from backup» · «Start new library» · «Not now» (in
+    /// grassetto, in fondo; fa quello che faceva «OK»). Le conferme: la strada, poi «Cancel» in grassetto in fondo.
     var actions: [CatalogAlertAction] {
         switch self {
-        case .l1, .l2, .r1, .r2, .s1, .notDeleted,
+        case .l2, .r1, .r2, .s1, .notDeleted,
              .fileShowOpen, .fileBackupOpen, .fileUnreadable,
-             .settingsReset, .pedalReset, .settingsAndPedalReset: return [.ok]
+             .settingsReset, .pedalReset, .settingsAndPedalReset,
+             .restoreFailed, .newLibraryReady, .newLibraryFailed: return [.ok]
+        case .l1: return [.restoreFromBackup, .startNewLibrary, .notNow]
         case .testData: return [.backToMyData, .ok]
         case .deleteConfirm: return [.delete, .cancel]
+        case .restoreConfirm: return [.restore, .cancel]
+        case .newLibraryConfirm: return [.confirmNewLibrary, .cancel]
         }
     }
 
-    /// La scheda di questo avviso; i tasti sono nell'ordine di `actions`.
+    /// La scheda di questo avviso; i tasti sono nell'ordine di `actions`. A464: un messaggio vuoto e' «senza messaggio».
     var card: AlertCardContent {
-        AlertCardContent(icon: icon, title: title, message: message, buttons: actions.map(\.button))
+        AlertCardContent(icon: icon, title: title, message: message.isEmpty ? nil : message,
+                         buttons: actions.map(\.button))
     }
 }
 
 /// Che cosa fa un tasto di un avviso del catalogo. Tutti chiudono l'avviso; «Back to my data» prima rimette i dati veri.
 /// A456: «Delete» chiede al negozio la cancellazione della conferma; «Cancel» non cambia niente.
+/// A464: le strade di L1 e i tasti delle loro conferme. «Restore» e «Start new library» non sono rossi (CD006 _3, 6.1):
+/// il rosso resta solo a «Delete».
 enum CatalogAlertAction: Equatable, Sendable {
     case ok
     case backToMyData
     case delete
     case cancel
+    case restoreFromBackup   // L1: apre il selettore dei file
+    case startNewLibrary     // L1: apre la conferma «Start a new library?»
+    case notNow              // L1: fa quello che faceva «OK»
+    case restore             // la conferma «Restore this backup?»
+    case confirmNewLibrary   // la conferma «Start a new library?», il tasto «Start new library»
 
     var button: AlertCardButton {
         switch self {
@@ -232,8 +313,21 @@ enum CatalogAlertAction: Equatable, Sendable {
         case .backToMyData: return AlertCardButton(title: CatalogText.backToMyData, role: .normal)
         case .delete: return AlertCardButton(title: CatalogText.deleteButton, role: .destructive)
         case .cancel: return AlertCardButton(title: CatalogText.cancelButton, role: .safe)
+        case .restoreFromBackup: return AlertCardButton(title: CatalogText.restoreFromBackup, role: .normal)
+        case .startNewLibrary: return AlertCardButton(title: CatalogText.startNewLibrary, role: .normal)
+        case .notNow: return AlertCardButton(title: CatalogText.notNow, role: .safe)
+        case .restore: return AlertCardButton(title: CatalogText.restoreButton, role: .normal)
+        case .confirmNewLibrary: return AlertCardButton(title: CatalogText.startNewLibrary, role: .normal)
         }
     }
+}
+
+/// A464 (par. 2.1 a) — la conferma «Restore this backup?» col backup gia' letto: i numeri del manifesto. Il manifesto lo
+/// tiene il negozio (`LibraryRestoreSession`), sotto lo stesso identificativo.
+struct LibraryRestorePrompt: Equatable, Sendable {
+    let id: UUID
+    let songs: Int
+    let shows: Int
 }
 
 /// Un avviso in fila, col suo identificativo: il presentatore lega la presentazione a lui.
@@ -243,10 +337,17 @@ struct CatalogAlertItem: Identifiable, Equatable {
     let id: UUID
     let kind: CatalogAlertKind
     var deletion: CatalogDeletionPrompt? = nil
+    /// A464 (par. 2.1 a): la conferma del ripristino porta i numeri del backup.
+    var restore: LibraryRestorePrompt? = nil
 
     var title: String { card.title }
     var message: String { card.message ?? "" }
     var card: AlertCardContent {
+        if let restore {
+            return AlertCardContent(icon: kind.icon, title: kind.title,
+                                    message: CatalogText.restoreConfirmMessage(songs: restore.songs, shows: restore.shows),
+                                    buttons: kind.actions.map(\.button))
+        }
         guard let deletion else { return kind.card }
         return AlertCardContent(icon: kind.icon, title: deletion.title, message: deletion.message,
                                 buttons: kind.actions.map(\.button))
@@ -308,6 +409,9 @@ final class CatalogAlertQueue: ObservableObject {
     /// A462 (mandato A462, par. 2.6) — l'avviso che non sta in fila (B1, B2, 6.3): a schermo subito, anche col foglio
     /// dell'import aperto, in Q-Live e con un tentativo in corso. nil = nessuno.
     @Published private(set) var immediate: CatalogAlertItem?
+    /// A464 SEGUITO 2 (seguito 2, 2.2) — le schede «subito» coperte da una arrivata dopo, coi loro dati (la conferma del
+    /// ripristino col suo backup): l'ultima torna a schermo dopo il tasto di quella che la copre. Vuota se nessuna.
+    private(set) var coveredImmediates: [CatalogAlertItem] = []
     /// A462 — l'avviso della fila che era a schermo quando e' arrivato quello fuori fila: resta «a schermo» per le
     /// regole della fila (non esce come un avviso non visto) e torna dopo «OK» (nota 9 del verificatore di A462).
     private var coveredID: UUID?
@@ -361,11 +465,38 @@ final class CatalogAlertQueue: ObservableObject {
     /// fila e non tolgono niente dalla fila: un avviso della fila gia' a schermo torna dopo «OK». Uno uguale a quello gia'
     /// a schermo non si rimette; uno diverso prende il suo posto (la risposta vale per l'ultimo gesto). Un tipo che non
     /// e' fra i tre non fa niente.
+    /// ⚠️ CORRETTO A464 seguito 2 (16/12/2026; seguito 2, 2.2; risposta al fermo, 1.2): da A464 sono «subito» anche le
+    /// conferme e gli esiti delle due strade di L1 (`isImmediate`), e «un tipo che non e' fra i tre non fa niente» non e'
+    /// piu' vero. La regola di oggi (`putImmediate`): B1, B2 e 6.3 fra loro come qui sopra; ogni altra scheda «subito»
+    /// esce solo col tocco di un suo tasto: se ne arriva un'altra, la nuova la copre e quella di prima torna dopo, coi suoi
+    /// dati; anche B1, B2 e 6.3 coperti da un esito tornano dopo il suo «OK». L'avviso della fila coperto torna dopo, come
+    /// prima. Prima di questa correzione la scheda nuova prendeva il posto di qualunque scheda «subito» a schermo, e una
+    /// conferma aperta («Restore this backup?») spariva col ripristino in sospeso.
     func showImmediately(_ kind: CatalogAlertKind) {
         guard kind.isImmediate else { return }
         if immediate?.kind == kind { return }
-        if immediate == nil { coveredID = visible?.id }
-        immediate = CatalogAlertItem(id: UUID(), kind: kind)
+        putImmediate(CatalogAlertItem(id: UUID(), kind: kind))
+    }
+
+    /// A464 (par. 2.1 a) — la conferma «Restore this backup?», a schermo subito come B1, B2 e 6.3.
+    /// A464 SEGUITO 2 (seguito 2, 2.2): con la regola di `putImmediate`.
+    func showRestoreConfirm(_ prompt: LibraryRestorePrompt) {
+        putImmediate(CatalogAlertItem(id: UUID(), kind: .restoreConfirm, restore: prompt))
+    }
+
+    /// A464 SEGUITO 2 (seguito 2, 2.2) — dove una scheda «subito» va a schermo. Senza scheda «subito»: l'avviso della fila
+    /// a schermo resta coperto (`coveredID`) e torna dopo. Con una scheda del file da fuori a schermo e una del file da
+    /// fuori in arrivo: prende il posto (quella uguale non arriva qui, `showImmediately`). In ogni altro caso la scheda a
+    /// schermo va nella pila delle coperte, coi suoi dati, e torna quando quella nuova esce col suo tasto (`confirm`).
+    private func putImmediate(_ item: CatalogAlertItem) {
+        if let current = immediate {
+            if !(current.kind.isFileNotice && item.kind.isFileNotice) {
+                coveredImmediates.append(current)
+            }
+        } else {
+            coveredID = visible?.id
+        }
+        immediate = item
         refresh()
     }
 
@@ -380,7 +511,9 @@ final class CatalogAlertQueue: ObservableObject {
     /// L'azione del tasto «OK»: toglie dalla fila l'avviso che era a schermo, col suo identificativo.
     func confirm(_ id: UUID) {
         // A462: «OK» sull'avviso fuori fila lo toglie; la fila resta com'era.
-        if immediate?.id == id { immediate = nil }
+        // A464 SEGUITO 2 (seguito 2, 2.2): al suo posto torna l'ultima scheda «subito» coperta, se c'e'.
+        // ⚠️ CORRETTO A464 seguito 2 — prima: «if immediate?.id == id { immediate = nil }».
+        if immediate?.id == id { immediate = coveredImmediates.popLast() }
         items.removeAll { $0.id == id }
         refresh()
     }
@@ -437,11 +570,33 @@ final class CatalogAlertQueue: ObservableObject {
         case .niente:
             return   // un tentativo che resta in niente non mette un altro L1
         case .tutto:
-            items.removeAll { $0.kind == .l1 }
+            // A464 (mandato A464, par. 2.5): escono L1 e R1 che non sono a schermo; quello a schermo resta fino al suo
+            // tasto, come per S1.
+            // ⚠️ CORRETTO A464 — prima: «items.removeAll { $0.kind == .l1 }», anche l'L1 a schermo, e gli R1 restavano.
+            removeNotOnScreen([.l1, .r1])
         case .senzaBasi:
             items.removeAll { $0.kind == .l1 }
             enqueue(.l2)
         }
+    }
+
+    /// A464 (mandato A464, par. 2.1, 2.5) — un ripristino o una libreria nuova riusciti: la scrittura e' tornata «tutto».
+    /// Escono dalla fila L1 e R1 che non sono a schermo; quello a schermo resta fino al suo tasto.
+    func receiveLibraryBack() {
+        defer { refresh() }
+        removeNotOnScreen([.l1, .r1])
+    }
+
+    /// A464 (par. 2.5) — backtracks.json riletto con «senza-basi»: la scrittura e' tornata «tutto». L2 esce dalla fila se
+    /// non e' a schermo.
+    func receiveBacktracksBack() {
+        defer { refresh() }
+        removeNotOnScreen([.l2])
+    }
+
+    private func removeNotOnScreen(_ kinds: Set<CatalogAlertKind>) {
+        let shownID = onScreenQueueID
+        items.removeAll { kinds.contains($0.kind) && $0.id != shownID }
     }
 
     /// A448 (par. 2.4) — il ritorno ai dati veri: i 4.2 che non sono a schermo escono dalla fila; con la scrittura

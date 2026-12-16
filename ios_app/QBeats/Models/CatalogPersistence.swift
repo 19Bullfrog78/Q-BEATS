@@ -236,6 +236,45 @@ enum CatalogLogEvent: Sendable {
     case writeFailed(CatalogSaveFailure, writeDuration: Duration)
     case testDataLoaded(songs: Int, setlists: Int)                  // A448: i dati di prova in memoria
     case realDataBack(songs: Int, setlists: Int, backtracks: Int)   // A448: il ritorno ai dati veri
+    /// A464 (mandato A464, par. 2.2, 2.3, 2.5, 2.6) — una riga gia' scritta: le messe da parte, i temporanei rimasti, la
+    /// rilettura di backtracks.json, le due strade di L1.
+    case note(String)
+}
+
+/// A464 (mandato A464, par. 2.1) — le due strade di L1.
+enum LibraryRoad: String, Sendable {
+    case restore = "ripristino"
+    case newLibrary = "libreria-nuova"
+}
+
+/// A464 (par. 2.1) — il primo passo di una strada: la messa da parte e il passaggio alla libreria vuota.
+enum LibraryRoadStart: Equatable, Sendable {
+    /// Messa da parte fatta; memoria vuota, scrittura «tutto».
+    case ready
+    /// Rifiutata prima di toccare qualunque file (i dati di prova in memoria: 4.2).
+    case refused(CatalogRejection)
+    /// La scrittura non e' «niente»: la libreria si legge, non c'e' niente da mettere da parte. Niente cambia.
+    case notNeeded
+    /// La messa da parte non e' riuscita: quello che si era spostato e' tornato al suo posto (salvo `notUndone`).
+    case asideFailed(LibraryAsideOutcome)
+}
+
+/// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.3; risposta al fermo, 1.1) — quello che serve per rimettere la libreria
+/// com'era se l'import del ripristino e' rifiutato dopo la messa da parte: gli spostamenti fatti e i due insiemi del
+/// negozio di prima della libreria vuota. Lo tiene il negozio da `beginRestore` alla fine del ripristino.
+struct LibraryRestoreUndo: Sendable {
+    let moves: [LibraryAsideMove]
+    let absentAtLoad: Set<CatalogFile>
+    let writtenThisProcess: Set<CatalogFile>
+}
+
+/// A464 (par. 2.1 b) — l'esito della libreria nuova.
+enum LibraryNewOutcome: Equatable, Sendable {
+    case done
+    case refused(CatalogRejection)
+    case notNeeded
+    /// Non riuscita: `complete` vero se tutto e' tornato com'era.
+    case failed(complete: Bool)
 }
 
 enum CatalogExportPermission: Sendable {
@@ -270,6 +309,29 @@ struct CatalogDiskSnapshot: Sendable {
     let backtracks: CatalogFileRead<[BacktrackFile]>
 }
 
+/// A464 (par. 2.3, 2.6) — un giro di lettura e quello che gli gira intorno fuori dal filo principale: le righe dei
+/// temporanei rimasti (solo al primo caricamento) e la messa da parte di backtracks.json illeggibile.
+struct CatalogCycleResult: Sendable {
+    let snapshot: CatalogDiskSnapshot
+    let temporaryLines: [String]
+    let backtracksAside: LibraryAsideOutcome?
+}
+
+/// A464 (mandato A464, par. 2.3) — backtracks.json che si mette da parte da solo: songs.json e setlists.json si leggono
+/// (la decisione da' «senza-basi») e backtracks.json c'e' e il suo contenuto non si legge (vuoto, o JSON che non si
+/// decodifica). Una lettura che fallisce (lettura, coordinatore: il file puo' essere buono) no: resta «senza-basi».
+enum CatalogBacktracksAsideRule {
+    static func contentUnreadable(_ status: CatalogFileStatus) -> Bool {
+        status == .illeggibile(.vuoto) || status == .illeggibile(.decodifica)
+    }
+
+    static func setsAside(songs: CatalogFileStatus, setlists: CatalogFileStatus,
+                          backtracks: CatalogFileStatus) -> Bool {
+        let plan = CatalogLoadDecision.decide(songs: songs, setlists: setlists, backtracks: backtracks)
+        return plan.mode == .senzaBasi && contentUnreadable(backtracks)
+    }
+}
+
 struct CatalogWriteOutcome: Sendable {
     let written: [CatalogFile]
     let failure: CatalogSaveFailure?
@@ -280,9 +342,12 @@ struct CatalogWriteOutcome: Sendable {
 /// che aspettano un segnale o che contano.
 struct CatalogDiskIO: Sendable {
     typealias ReplaceStep = @Sendable (_ destination: URL, _ temporary: URL) throws -> Void
-    typealias FileWriter = @Sendable (_ data: Data, _ destination: URL,
+    /// A464 (mandato A464, par. 2.6): il temporaneo arriva gia' scritto (`temporary`, da `writeTemporary`); la
+    /// scrittura di un file e' il suo replaceItem, coordinato.
+    typealias FileWriter = @Sendable (_ data: Data, _ destination: URL, _ temporary: URL,
                                       _ removeTemporaryIfDestinationGone: Bool,
                                       _ replace: ReplaceStep) -> CatalogFileWriteResult
+    typealias TemporaryWriter = @Sendable (_ data: Data, _ temporary: URL) throws -> Void
 
     /// L'elenco della cartella dei dati: il solo modo di dire che un file e' assente (2.1). Apple scrive che
     /// fileExists rende false anche quando l'esistenza «could not be determined»
@@ -294,24 +359,28 @@ struct CatalogDiskIO: Sendable {
     var writeFile: FileWriter
     /// Dentro la scrittura vera, il passo di replaceItem.
     var replaceItem: ReplaceStep
+    /// A464 (par. 2.6) — la scrittura di un temporaneo, prima di ogni replaceItem.
+    var writeTemporary: TemporaryWriter
 
     init(listDirectory: @escaping @Sendable (_ directory: URL) throws -> [String],
          readFile: @escaping @Sendable (_ file: URL) -> CatalogFileReadResult,
          writeFile: @escaping FileWriter,
-         replaceItem: @escaping ReplaceStep) {
+         replaceItem: @escaping ReplaceStep,
+         writeTemporary: @escaping TemporaryWriter = { data, temporary in try data.write(to: temporary) }) {
         self.listDirectory = listDirectory
         self.readFile = readFile
         self.writeFile = writeFile
         self.replaceItem = replaceItem
+        self.writeTemporary = writeTemporary
     }
 
     static let live = CatalogDiskIO(
         listDirectory: { directory in try FileManager.default.contentsOfDirectory(atPath: directory.path) },
         readFile: { file in CatalogDiskIO.coordinatedRead(file) },
-        writeFile: { data, destination, removeTemporaryIfDestinationGone, replace in
+        writeFile: { data, destination, temporary, removeTemporaryIfDestinationGone, replace in
             CatalogDiskIO.coordinatedWrite(data, to: destination,
                                            removeTemporaryIfDestinationGone: removeTemporaryIfDestinationGone,
-                                           replace: replace)
+                                           replace: replace, temporary: temporary)
         },
         replaceItem: { destination, temporary in
             try FileManager.default.replaceItem(at: destination, withItemAt: temporary,
@@ -413,17 +482,24 @@ struct CatalogDiskIO: Sendable {
     /// destinazione c'e' ancora al suo posto, o se prima non c'era (lo sa il negozio: `removeTemporaryIfDestinationGone`);
     /// in ogni altro caso, e nel dubbio, resta, perche' Apple non dice dove finisce l'originale (la pagina di
     /// replaceItem citata sopra) e il temporaneo potrebbe essere l'unica copia.
+    /// A464 (mandato A464, par. 2.6): il temporaneo porta nel nome il file a cui appartiene, «.<nome del file>.<UUID>.tmp»
+    /// (`CatalogTemporaryRule.name`), nella stessa cartella. Con `temporary` dato, il temporaneo e' gia' scritto (da
+    /// `writeAll`, prima di ogni replaceItem) e qui si fa solo il replaceItem; senza, si scrive qui come prima.
+    /// ⚠️ CORRETTO A464 — qui sopra «un file temporaneo nella stessa cartella»: da A464 col nome del suo file, e scritto
+    /// prima, insieme a quelli degli altri file del salvataggio.
     static func coordinatedWrite(_ data: Data, to url: URL, removeTemporaryIfDestinationGone: Bool,
-                                 replace: ReplaceStep) -> CatalogFileWriteResult {
+                                 replace: ReplaceStep, temporary: URL? = nil) -> CatalogFileWriteResult {
         var result = CatalogFileWriteResult.failed(error: "accesso coordinato non eseguito",
                                                    temporaryLeft: nil, originalLocation: nil)
         var coordinatorError: NSError?
         let coordinator = NSFileCoordinator()
         coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordinatorError) { writeURL in
-            let tempURL = writeURL.deletingLastPathComponent()
-                .appendingPathComponent(".\(UUID().uuidString).tmp")
+            let tempURL = temporary ?? writeURL.deletingLastPathComponent()
+                .appendingPathComponent(".\(writeURL.lastPathComponent).\(UUID().uuidString).tmp")
             do {
-                try data.write(to: tempURL)
+                if temporary == nil {
+                    try data.write(to: tempURL)
+                }
                 try replace(writeURL, tempURL)
                 result = .written
             } catch {
@@ -493,11 +569,32 @@ struct CatalogDiskIO: Sendable {
             return CatalogWriteOutcome(written: [], failure: CatalogSaveFailure(
                 file: "codifica", error: String(describing: error), temporaryLeft: nil, originalLocation: nil))
         }
-        var written: [CatalogFile] = []
+        // A464 (mandato A464, par. 2.6) — prima tutti i temporanei dei file della scrittura permessa; se uno fallisce, i
+        // temporanei gia' scritti si tolgono (le destinazioni non sono state toccate) e il salvataggio e' fallito come
+        // prima (S1). Solo con tutti i temporanei scritti si fanno i replaceItem, uno per file. Il limite che resta: un
+        // replaceItem che fallisce dopo un altro gia' riuscito lascia una scrittura a meta'; il gesto dopo riscrive
+        // tutto. I temporanei dei file dopo quello fallito si tolgono (le loro destinazioni non sono state toccate).
+        // ⚠️ CORRETTO A464 — qui sopra «poi scritti uno alla volta ... la scrittura si ferma al file che fallisce»: da
+        // A464 prima tutti i temporanei, poi i replaceItem.
+        var staged: [(file: CatalogFile, data: Data, temporary: URL)] = []
         for item in encoded {
-            let result = io.writeFile(item.data, base.appendingPathComponent(item.file.rawValue),
+            let temporary = base.appendingPathComponent(CatalogTemporaryRule.name(for: item.file))
+            do {
+                try io.writeTemporary(item.data, temporary)
+            } catch {
+                let left = removeTemporaries(staged.map { $0.temporary } + [temporary])
+                return CatalogWriteOutcome(written: [], failure: CatalogSaveFailure(
+                    file: item.file.rawValue, error: "temporaneo non scritto: \(String(describing: error))",
+                    temporaryLeft: left, originalLocation: nil))
+            }
+            staged.append((file: item.file, data: item.data, temporary: temporary))
+        }
+        var written: [CatalogFile] = []
+        for (index, item) in staged.enumerated() {
+            let result = io.writeFile(item.data, base.appendingPathComponent(item.file.rawValue), item.temporary,
                                       removableIfGone.contains(item.file), io.replaceItem)
             if case .failed(let error, let temporaryLeft, let originalLocation) = result {
+                _ = removeTemporaries(staged.dropFirst(index + 1).map { $0.temporary })
                 return CatalogWriteOutcome(written: written, failure: CatalogSaveFailure(
                     file: item.file.rawValue, error: error, temporaryLeft: temporaryLeft,
                     originalLocation: originalLocation))
@@ -505,6 +602,16 @@ struct CatalogDiskIO: Sendable {
             written.append(item.file)
         }
         return CatalogWriteOutcome(written: written, failure: nil)
+    }
+
+    /// A464 (par. 2.6) — toglie i temporanei di un salvataggio che non ha toccato le loro destinazioni; rende il percorso
+    /// del primo che resta (nil se non ne resta nessuno).
+    static func removeTemporaries(_ temporaries: [URL]) -> String? {
+        let fileManager = FileManager.default
+        for temporary in temporaries where fileManager.fileExists(atPath: temporary.path) {
+            try? fileManager.removeItem(at: temporary)
+        }
+        return temporaries.first { fileManager.fileExists(atPath: $0.path) }?.path
     }
 }
 
@@ -560,21 +667,36 @@ final class CatalogPersistence {
     private var absentAtLoad: Set<CatalogFile> = []
     /// I file che un salvataggio di questo processo ha scritto.
     private var writtenThisProcess: Set<CatalogFile> = []
+    /// A464 SEGUITO 2 (seguito 2, 2.3) — gli spostamenti della messa da parte del ripristino in corso, per il ritorno se
+    /// l'import e' rifiutato (`undoRestore`). nil fuori da un ripristino.
+    private var restoreUndo: LibraryRestoreUndo?
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var saveTail: Task<Void, Never>?
+    /// A464 (par. 2.2, 2.3, 2.6) — gli spostamenti delle messe da parte e dei temporanei rimasti.
+    private let files: LibraryFileSystem
+    /// A464 (par. 2.1, 6.2) — la scrittura permessa, detta al negozio a ogni giro e a ogni strada (gli schermi vuoti).
+    private let stateChanged: @MainActor (CatalogWriteMode) -> Void
+    /// A464 (par. 2.5) — una rilettura di backtracks.json in corso.
+    private(set) var isBacktracksRereadRunning = false
+    /// A464 (par. 2.5) — quante riletture di backtracks.json sono finite (per il banco).
+    private(set) var completedBacktracksRereads = 0
 
     init(folderProvider: @escaping FolderProvider,
          io: CatalogDiskIO,
          memory: CatalogMemoryAccess,
          alerts: CatalogAlertQueue?,
          diskPriority: TaskPriority = .utility,
-         log: @escaping @MainActor (CatalogLogEvent) -> Void) {
+         log: @escaping @MainActor (CatalogLogEvent) -> Void,
+         files: LibraryFileSystem = .live,
+         stateChanged: @escaping @MainActor (CatalogWriteMode) -> Void = { _ in }) {
         self.folderProvider = folderProvider
         self.io = io
         self.memory = memory
         self.alerts = alerts
         self.diskPriority = diskPriority
         self.log = log
+        self.files = files
+        self.stateChanged = stateChanged
     }
 
     /// A caricamento finito e senza un tentativo in corso: il cancello decide subito.
@@ -620,12 +742,18 @@ final class CatalogPersistence {
     /// dallo sfondo (A443 seguito-2, 2.1). Un .active senza un .background prima (il primo .active dell'avvio, un
     /// .inactive per il Centro di Controllo o una notifica) non fa partire niente e non si ricorda; dopo un
     /// .background conta solo il primo .active.
+    /// A464 (mandato A464, par. 2.5): con «senza-basi», allo stesso ritorno vero dallo sfondo, si rilegge il solo
+    /// backtracks.json (`startBacktracksReread`).
     func sceneBecameActive() {
         guard isBackgroundPending else { return }
         isBackgroundPending = false
         if isCycleRunning || !hasCompletedCycle {
             isActiveRemembered = true
             updateBusy()
+            return
+        }
+        if writeMode == .senzaBasi {
+            startBacktracksReread()
             return
         }
         guard writeMode == .niente else { return }
@@ -637,6 +765,9 @@ final class CatalogPersistence {
         startCycle()
     }
 
+    /// A464 (par. 2.3, 2.6) — fuori dal filo principale, nello stesso Task della lettura: al primo caricamento, prima
+    /// della lettura, i temporanei rimasti (`CatalogTemporaryRule.settleLeftovers`, solo la cartella dei dati); dopo la
+    /// lettura, backtracks.json che si mette da parte da solo (`CatalogBacktracksAsideRule`).
     private func startCycle() {
         isCycleRunning = true
         updateBusy()
@@ -644,20 +775,49 @@ final class CatalogPersistence {
         let base = self.baseURL
         let provider = self.folderProvider
         let priority = self.diskPriority
+        let fs = self.files
+        let firstCycle = completedCycles == 0
+        let stamp = SavedStateRecovery.asideStamp(Date())
         Task { @MainActor in
-            let snapshot = await Task.detached(priority: priority) { () -> CatalogDiskSnapshot in
-                CatalogDiskIO.readCycle(base: base ?? provider(), io: io)
+            let result = await Task.detached(priority: priority) { () -> CatalogCycleResult in
+                let folder = base ?? provider()
+                var lines: [String] = []
+                if firstCycle && fs.itemExists(folder) {
+                    lines = CatalogTemporaryRule.settleLeftovers(base: folder, stamp: stamp, fs: fs)
+                }
+                let snapshot = CatalogDiskIO.readCycle(base: folder, io: io)
+                var aside: LibraryAsideOutcome?
+                if CatalogBacktracksAsideRule.setsAside(songs: snapshot.songs.status,
+                                                        setlists: snapshot.setlists.status,
+                                                        backtracks: snapshot.backtracks.status) {
+                    aside = LibraryAside.perform(base: snapshot.base, items: [CatalogFile.backtracks.rawValue],
+                                                 stamp: stamp, fs: fs)
+                }
+                return CatalogCycleResult(snapshot: snapshot, temporaryLines: lines, backtracksAside: aside)
             }.value
-            self.finishCycle(snapshot)
+            self.finishCycle(result)
         }
     }
 
-    private func finishCycle(_ snapshot: CatalogDiskSnapshot) {
+    private func finishCycle(_ result: CatalogCycleResult) {
+        let snapshot = result.snapshot
         let isRetry = completedCycles > 0
         if baseURL == nil { baseURL = snapshot.base }
-        let plan = CatalogLoadDecision.decide(songs: snapshot.songs.status,
+        for line in result.temporaryLines { log(.note(line)) }
+        var plan = CatalogLoadDecision.decide(songs: snapshot.songs.status,
                                               setlists: snapshot.setlists.status,
                                               backtracks: snapshot.backtracks.status)
+        // A464 (par. 2.3): backtracks.json messo da parte da solo: le analisi in memoria partono vuote, la scrittura e'
+        // «tutto», nessun avviso. Se la messa da parte non riesce resta «senza-basi» e L2, come prima.
+        var backtracksSetAside = false
+        if let aside = result.backtracksAside {
+            log(.note(LibraryAside.logLine(road: "backtracks-illeggibile", aside)))
+            if aside.isDone {
+                backtracksSetAside = true
+                plan = CatalogLoadPlan(songs: plan.songs, setlists: plan.setlists, backtracks: plan.backtracks,
+                                       mode: .tutto, takesSongs: true, takesSetlists: true, takesBacktracks: false)
+            }
+        }
         // Con niente dopo un tentativo tutto resta com'e'. Al primo caricamento, e quando un tentativo esce da
         // niente, la memoria prende quello che dice la decisione (con niente la memoria non e' mai cambiata: ogni
         // modifica e' rifiutata).
@@ -681,6 +841,8 @@ final class CatalogPersistence {
                 readErrors.append(CatalogReadErrorLine(file: item.file, error: item.error ?? "-"))
             }
         }
+        // A464 (par. 2.3): backtracks.json messo da parte non c'e' piu' al suo posto: «prima non c'era».
+        if backtracksSetAside { absent.insert(.backtracks) }
         absentAtLoad = absent
         hasCompletedCycle = true
         completedCycles += 1
@@ -693,19 +855,307 @@ final class CatalogPersistence {
         lastReport = report
         log(.loaded(report))
         alerts?.receiveLoad(mode: plan.mode, isRetry: isRetry)
+        stateChanged(writeMode)
         // Il .active ricordato: con niente il tentativo parte nello stesso passo, prima che riprenda chi aspettava
-        // (che aspetta anche lui); con tutto o senza-basi si dimentica.
+        // (che aspetta anche lui); con tutto si dimentica. A464 (par. 2.5): con senza-basi fa partire la rilettura di
+        // backtracks.json, a caricamento finito.
         if plan.mode == .niente && isActiveRemembered {
             isActiveRemembered = false
             startCycle()
             return
         }
+        let rereadBacktracks = plan.mode == .senzaBasi && isActiveRemembered
+        endExclusive()
+        if rereadBacktracks { startBacktracksReread() }
+    }
+
+    /// La fine di un giro (o di una strada di L1, A464): la fila riparte e chi aspettava riprende. Il .active ricordato
+    /// si dimentica: chi chiama ha gia' deciso che cosa farne.
+    private func endExclusive() {
         isActiveRemembered = false
         isCycleRunning = false
         updateBusy()
         let resumed = waiters
         waiters = []
         for waiter in resumed { waiter.resume() }
+    }
+
+    // MARK: A464 · La rilettura di backtracks.json con «senza-basi» (mandato A464, par. 2.5)
+
+    /// Al ritorno vero dallo sfondo, con «senza-basi», si rilegge il solo backtracks.json. Parte solo con la fila dei
+    /// salvataggi vuota (nessun salvataggio in corso o in attesa) e senza i dati di prova in memoria (le basi messe da
+    /// parte con i dati veri tornerebbero com'erano al ritorno, e il salvataggio dopo scriverebbe le basi vuote sopra
+    /// quelle rilette). Non tocca canzoni e show in memoria. La lettura e la messa da parte fuori dal filo principale.
+    private func startBacktracksReread() {
+        guard writeMode == .senzaBasi, !isBacktracksRereadRunning, let base = baseURL else { return }
+        guard !testData.isLoaded else {
+            log(.note("rilettura backtracks.json saltata motivo:dati-di-prova"))
+            return
+        }
+        guard savesInFlight == 0 else {
+            log(.note("rilettura backtracks.json saltata motivo:salvataggi-in-fila"))
+            return
+        }
+        isBacktracksRereadRunning = true
+        let io = self.io
+        let fs = self.files
+        let priority = self.diskPriority
+        let stamp = SavedStateRecovery.asideStamp(Date())
+        Task { @MainActor in
+            let (read, aside) = await Task.detached(priority: priority) {
+                () -> (CatalogFileRead<[BacktrackFile]>, LibraryAsideOutcome?) in
+                var names: Set<String>?
+                var listError: String?
+                do {
+                    names = Set(try io.listDirectory(base))
+                } catch {
+                    listError = String(describing: error)
+                }
+                let read = CatalogDiskIO.readCatalogFile(.backtracks, as: [BacktrackFile].self, base: base,
+                                                         names: names, listError: listError, io: io)
+                var aside: LibraryAsideOutcome?
+                if CatalogBacktracksAsideRule.contentUnreadable(read.status) {
+                    aside = LibraryAside.perform(base: base, items: [CatalogFile.backtracks.rawValue],
+                                                 stamp: stamp, fs: fs)
+                }
+                return (read, aside)
+            }.value
+            self.finishBacktracksReread(read, aside: aside)
+        }
+    }
+
+    private func finishBacktracksReread(_ read: CatalogFileRead<[BacktrackFile]>, aside: LibraryAsideOutcome?) {
+        isBacktracksRereadRunning = false
+        completedBacktracksRereads += 1
+        if let aside { log(.note(LibraryAside.logLine(road: "backtracks-illeggibile", aside))) }
+        guard writeMode == .senzaBasi, !testData.isLoaded else {
+            log(.note("rilettura backtracks.json esito:\(read.status.logLabel) poi:niente-cambia motivo:stato-cambiato"))
+            return
+        }
+        var taken: [BacktrackFile]?
+        switch read.status {
+        case .letto:
+            taken = read.value ?? []
+        case .assente:
+            taken = []
+            absentAtLoad.insert(.backtracks)
+        case .illeggibile:
+            if aside?.isDone == true {
+                taken = []
+                absentAtLoad.insert(.backtracks)
+            }
+        }
+        guard let taken else {
+            log(.note("rilettura backtracks.json esito:\(read.status.logLabel) errore:\(read.error ?? "-") poi:resta-senza-basi"))
+            return
+        }
+        var contents = memory.read()
+        contents.backtracks = taken
+        memory.write(contents)
+        writeMode = .tutto
+        log(.note("rilettura backtracks.json esito:\(read.status.logLabel) basi:\(taken.count) poi:scrittura-tutto"))
+        alerts?.receiveBacktracksBack()
+        stateChanged(writeMode)
+    }
+
+    // MARK: A464 · Le due strade di L1 (mandato A464, par. 2.1, 2.2)
+
+    /// Coi dati di prova in memoria la strada e' rifiutata come una modifica (4.2), prima di toccare qualunque file; con
+    /// la scrittura che non e' «niente» non c'e' niente da mettere da parte.
+    private enum RoadGate {
+        case go
+        case refused(CatalogRejection)
+        case notNeeded
+    }
+
+    private func roadGate(_ road: LibraryRoad) -> RoadGate {
+        if testData.isLoaded {
+            log(.rejected(gesture: road.rawValue, reason: .datiDiProva))
+            alerts?.receive(.rifiutato(.datiDiProva), origin: .screen)
+            return .refused(.datiDiProva)
+        }
+        if writeMode != .niente {
+            log(.note("strada:\(road.rawValue) non necessaria scrittura:\(writeMode.rawValue)"))
+            return .notNeeded
+        }
+        return .go
+    }
+
+    /// Mette da parte i tre file che ci sono e la cartella delle basi (`LibraryAside`), fuori dal filo principale.
+    private func setLibraryAside(_ road: LibraryRoad) async -> LibraryAsideOutcome {
+        guard let base = baseURL else {
+            let outcome = LibraryAsideOutcome.failed(step: "cartella", error: "cartella dei dati non scelta",
+                                                     undone: [], notUndone: [])
+            log(.note(LibraryAside.logLine(road: road.rawValue, outcome)))
+            return outcome
+        }
+        let fs = self.files
+        let stamp = SavedStateRecovery.asideStamp(Date())
+        let outcome = await Task.detached(priority: diskPriority) { () -> LibraryAsideOutcome in
+            let present: Set<String>
+            do {
+                present = Set(try fs.listDirectory(base))
+            } catch {
+                return .failed(step: "elenco", error: String(describing: error), undone: [], notUndone: [])
+            }
+            let items = LibraryAsideRule.items(present: present, files: CatalogFile.allCases,
+                                               includeBacktracksFolder: true)
+            return LibraryAside.perform(base: base, items: items, stamp: stamp, fs: fs)
+        }.value
+        log(.note(LibraryAside.logLine(road: road.rawValue, outcome)))
+        return outcome
+    }
+
+    /// La libreria vuota in memoria e la scrittura «tutto»: i tre file non ci sono piu' al loro posto.
+    private func switchToEmptyLibrary() {
+        memory.write(CatalogContents())
+        writeMode = .tutto
+        absentAtLoad = Set(CatalogFile.allCases)
+        writtenThisProcess = []
+    }
+
+    /// 2.1 a, «Restore»: aspetta la fine del caricamento; il rifiuto coi dati di prova; la messa da parte; la memoria
+    /// vuota e la scrittura «tutto». Dopo, chi chiama fa entrare il backup col passo dell'import di oggi. Durante la
+    /// messa da parte il cancello aspetta e un .active si ricorda, come durante un giro di lettura.
+    func beginRestore() async -> LibraryRoadStart {
+        await waitUntilReady()
+        switch roadGate(.restore) {
+        case .go: break
+        case .refused(let reason): return .refused(reason)
+        case .notNeeded: return .notNeeded
+        }
+        isCycleRunning = true
+        updateBusy()
+        let aside = await setLibraryAside(.restore)
+        // A464 SEGUITO 2 (seguito 2, 2.3; risposta al fermo, 1.1): gli spostamenti si conservano, come nella libreria nuova,
+        // per il ritorno se l'import e' rifiutato. ⚠️ CORRETTO A464 seguito 2 — prima: «guard aside.isDone else {».
+        guard case .done(_, let moves) = aside else {
+            finishRoad()
+            return .asideFailed(aside)
+        }
+        restoreUndo = LibraryRestoreUndo(moves: moves, absentAtLoad: absentAtLoad,
+                                         writtenThisProcess: writtenThisProcess)
+        switchToEmptyLibrary()
+        log(.note("strada:\(LibraryRoad.restore.rawValue) memoria:vuota scrittura:tutto"))
+        alerts?.receiveLibraryBack()
+        finishRoad()
+        return .ready
+    }
+
+    /// A464 SEGUITO 2 (seguito 2, 2.3) — il ripristino e' finito con l'import fatto: gli spostamenti non servono piu'.
+    func forgetRestoreUndo() {
+        restoreUndo = nil
+    }
+
+    /// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.3; N1 della verifica del seguito 1; risposta al fermo, 1.1) — IL RITORNO
+    /// DEL RIPRISTINO. L'import del ripristino rifiutato dopo la messa da parte (QBeatsBackupManager.importSelected, ai due
+    /// punti del rifiuto): la libreria torna com'era, come la libreria nuova che non si salva. Fuori dal filo principale:
+    /// se nella cartella dei dati c'e' la cartella delle basi ed e' vuota, si toglie (in ogni caso l'ha creata l'import:
+    /// quella dell'utente e' in MessiDaParte, o non c'era; `moveItem` non sovrascrive, e senza toglierla la cartella
+    /// dell'utente non tornerebbe); poi gli spostamenti tornano indietro (`LibraryAside.undo`). Poi la memoria vuota (salvo
+    /// i dati di prova in memoria, che tengono la loro copia dei contenuti veri), la scrittura «niente», i due insiemi di
+    /// prima, la riga di registro. Se la cartella delle basi non e' vuota, o un elemento non torna, non si toglie niente:
+    /// quello che resta e' in MessiDaParte e la riga lo dice («non-tornati:…», «completo:0»; limite N2). Rende vero se
+    /// tutto e' tornato com'era. Durante il ritorno il cancello aspetta, come durante la messa da parte.
+    func undoRestore() async -> Bool {
+        guard let undo = restoreUndo else {
+            log(.note("strada:\(LibraryRoad.restore.rawValue) import rifiutato ritorno:non-possibile motivo:nessuna-messa-da-parte"))
+            return false
+        }
+        restoreUndo = nil
+        await waitUntilReady()
+        isCycleRunning = true
+        updateBusy()
+        let fs = self.files
+        let basesFolder = baseURL?.appendingPathComponent(LibraryAsideRule.backtracksFolderName, isDirectory: true)
+        let back = await Task.detached(priority: diskPriority) {
+            () -> (folder: LibraryEmptyFolderOutcome, undone: [String], notUndone: [String]) in
+            let folder = basesFolder.map { LibraryAside.removeIfEmpty($0, fs: fs) } ?? .absent
+            let result = LibraryAside.undo(undo.moves, fs: fs)
+            return (folder: folder, undone: result.undone, notUndone: result.notUndone)
+        }.value
+        if !testData.isLoaded {
+            memory.write(CatalogContents())
+        }
+        writeMode = .niente
+        absentAtLoad = undo.absentAtLoad
+        writtenThisProcess = undo.writtenThisProcess
+        let complete = back.notUndone.isEmpty && back.folder.leavesNothing
+        let removed = back.folder == .removed ? LibraryAsideRule.backtracksFolderName : "-"
+        log(.note("strada:\(LibraryRoad.restore.rawValue) import rifiutato cartella-basi:\(back.folder.rawValue) tolti:\(removed) tornati:\(back.undone.joined(separator: ",").ifEmptyDash) non-tornati:\(back.notUndone.joined(separator: ",").ifEmptyDash) completo:\(complete ? 1 : 0)"))
+        finishRoad()
+        return complete
+    }
+
+    /// 2.1 b, «Start new library»: la messa da parte, la memoria vuota, la scrittura «tutto», il salvataggio della
+    /// libreria vuota. Se il salvataggio non riesce tutto torna com'era: i file vuoti appena scritti si tolgono (sono
+    /// della strada, non dell'utente) e quello che si era spostato torna al suo posto.
+    func startNewLibrary() async -> LibraryNewOutcome {
+        await waitUntilReady()
+        switch roadGate(.newLibrary) {
+        case .go: break
+        case .refused(let reason): return .refused(reason)
+        case .notNeeded: return .notNeeded
+        }
+        isCycleRunning = true
+        updateBusy()
+        let aside = await setLibraryAside(.newLibrary)
+        guard case .done(_, let moves) = aside, let base = baseURL else {
+            finishRoad()
+            if case .failed(_, _, _, let notUndone) = aside { return .failed(complete: notUndone.isEmpty) }
+            return .failed(complete: true)
+        }
+        let previousAbsent = absentAtLoad
+        let previousWritten = writtenThisProcess
+        switchToEmptyLibrary()
+        let io = self.io
+        let fs = self.files
+        let removable = Set(CatalogFile.allCases)
+        let (outcome, writeDuration) = await Task.detached(priority: diskPriority) {
+            () -> (CatalogWriteOutcome, Duration) in
+            let clock = ContinuousClock()
+            let start = clock.now
+            let outcome = CatalogDiskIO.writeAll(CatalogContents(), mode: .tutto, base: base,
+                                                 removableIfGone: removable, io: io)
+            return (outcome, start.duration(to: clock.now))
+        }.value
+        if let failure = outcome.failure {
+            log(.writeFailed(failure, writeDuration: writeDuration))
+            let written = outcome.written
+            let back = await Task.detached(priority: diskPriority) { () -> (removed: [String], undone: [String], notUndone: [String]) in
+                var removed: [String] = []
+                for file in written {
+                    if (try? fs.removeItem(base.appendingPathComponent(file.rawValue))) != nil {
+                        removed.append(file.rawValue)
+                    }
+                }
+                let undo = LibraryAside.undo(moves, fs: fs)
+                return (removed: removed, undone: undo.undone, notUndone: undo.notUndone)
+            }.value
+            memory.write(CatalogContents())
+            writeMode = .niente
+            absentAtLoad = previousAbsent
+            writtenThisProcess = previousWritten
+            let complete = back.notUndone.isEmpty && back.removed.count == written.count
+            log(.note("strada:\(LibraryRoad.newLibrary.rawValue) salvataggio non riuscito tolti:\(back.removed.joined(separator: ",").ifEmptyDash) tornati:\(back.undone.joined(separator: ",").ifEmptyDash) non-tornati:\(back.notUndone.joined(separator: ",").ifEmptyDash) completo:\(complete ? 1 : 0)"))
+            finishRoad()
+            return .failed(complete: complete)
+        }
+        writtenThisProcess.formUnion(outcome.written)
+        log(.saved(files: outcome.written.count, songs: 0, setlists: 0, backtracks: 0, writeDuration: writeDuration))
+        log(.note("strada:\(LibraryRoad.newLibrary.rawValue) esito:pronta"))
+        alerts?.receiveLibraryBack()
+        finishRoad()
+        return .done
+    }
+
+    /// La fine di una strada: come la fine di un giro; il .active ricordato fa partire il tentativo se la scrittura e'
+    /// ancora «niente» (senza i dati di prova).
+    private func finishRoad() {
+        let retry = isActiveRemembered && writeMode == .niente && !testData.isLoaded
+        endExclusive()
+        stateChanged(writeMode)
+        if retry { startCycle() }
     }
 
     private func updateBusy() {
@@ -942,4 +1392,9 @@ final class CatalogPersistence {
                    writeDuration: writeDuration))
         return .salvato
     }
+}
+
+/// A464 — il trattino delle righe di registro al posto di un elenco vuoto.
+private extension String {
+    var ifEmptyDash: String { isEmpty ? "-" : self }
 }

@@ -212,13 +212,18 @@ final class CatalogPersistenceTests: XCTestCase {
         let show = D.setlist("Show", songIDs: [existing.id])
         try folder.write(.songs, D.bytes(songs: [existing]))
         try folder.write(.setlists, D.bytes(setlists: [show]))
+        // A464 (mandato A464, par. 2.3): «senza-basi» nasce ora solo da una lettura che fallisce; un JSON rotto si mette da
+        // parte da solo (LibraryAsideTests). Prima: il file era «D.brokenJSON», senza guasto, e lo stato
+        // «.illeggibile(.decodifica)».
         try folder.write(.backtracks, D.brokenJSON)
         let backtracksBefore = folder.bytes(.backtracks)
         let memory = CatalogTestMemory()
-        let store = makeCatalogPersistence(folder: folder.data, memory: memory)
+        let disk = CatalogTestDisk()
+        disk.setReadFails([CatalogFile.backtracks.rawValue])
+        let store = makeCatalogPersistence(folder: folder.data, io: disk.io, memory: memory)
         let report = await catalogTimed("store.load", nil) { await store.load() }
         XCTAssertEqual(report?.mode, .senzaBasi)
-        XCTAssertEqual(report?.backtracks, .illeggibile(.decodifica))
+        XCTAssertEqual(report?.backtracks, .illeggibile(.lettura))
         XCTAssertEqual(memory.contents.songs.map(\.id), [existing.id])
         XCTAssertEqual(memory.contents.setlists.map(\.id), [show.id])
         XCTAssertTrue(memory.contents.backtracks.isEmpty)
@@ -585,8 +590,10 @@ final class CatalogPersistenceTests: XCTestCase {
     func testT2_DaNienteASenzaBasi() async throws {
         let folder = try brokenSongsFolder()
         defer { folder.remove() }
-        try folder.write(.backtracks, D.brokenJSON)
+        // A464 (par. 2.3): «senza-basi» da una lettura che fallisce. Prima: «try folder.write(.backtracks, D.brokenJSON)».
+        try folder.write(.backtracks, D.bytes(backtracks: []))
         let disk = CatalogTestDisk()
+        disk.setReadFails([CatalogFile.backtracks.rawValue])
         let memory = CatalogTestMemory()
         let alerts = CatalogAlertQueue()
         let store = makeCatalogPersistence(folder: folder.data, io: disk.io, memory: memory, alerts: alerts)
@@ -604,7 +611,13 @@ final class CatalogPersistenceTests: XCTestCase {
         store.sceneBecameActive()
         XCTAssertFalse(store.isCycleRunning, "con senza-basi nessun tentativo")
         await catalogTimed("store.waitUntilReady", ()) { await store.waitUntilReady() }
-        XCTAssertEqual(disk.reads(.backtracks), 2, "un .active con senza-basi non rilegge niente")
+        // A464 (mandato A464, par. 2.5): un .active con senza-basi rilegge il solo backtracks.json; la lettura fallisce
+        // ancora e niente cambia. Prima: «XCTAssertEqual(disk.reads(.backtracks), 2, "un .active con senza-basi non rilegge
+        // niente")».
+        await waitForBacktracksRereads(store, 1)
+        XCTAssertEqual(disk.reads(.backtracks), 3, "il solo backtracks.json, una volta")
+        XCTAssertEqual(disk.reads(.songs), 2, "canzoni e show non si rileggono")
+        XCTAssertEqual(store.writeMode, .senzaBasi, "la lettura fallisce ancora: niente cambia")
         XCTAssertEqual(store.completedCycles, 2)
     }
 
@@ -812,8 +825,10 @@ final class CatalogPersistenceTests: XCTestCase {
     private func checkActiveDuringLoadEnding(brokenBacktracks: Bool) async throws {
         let folder = try folderWithThreeFiles()
         defer { folder.remove() }
-        if brokenBacktracks { try folder.write(.backtracks, D.brokenJSON) }
+        // A464 (par. 2.3): «senza-basi» da una lettura che fallisce. Prima: «if brokenBacktracks { try
+        // folder.write(.backtracks, D.brokenJSON) }».
         let disk = CatalogTestDisk()
+        if brokenBacktracks { disk.setReadFails([CatalogFile.backtracks.rawValue]) }
         let alerts = CatalogAlertQueue()
         let store = makeCatalogPersistence(folder: folder.data, io: disk.io, memory: CatalogTestMemory(),
                                            alerts: alerts)

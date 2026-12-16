@@ -80,10 +80,14 @@ struct SongListView: View {
                     .font(.custom("Inter-ExtraBold", size: 30 * sf))
                     .tracking(-0.6 * sf)
                     .foregroundColor(QStageTheme.text)
-                Text(catalogSubtitle)
-                    .font(.jbMono(.medium, size: 12 * sf))
-                    .tracking(0.5 * sf)
-                    .foregroundColor(QStageTheme.text2)
+                // A464 SEGUITO 3 (16/12/2026; seguito 3, 2.3) — con la libreria non caricata la regola non da' testo e la
+                // riga non c'e'. ⚠️ CORRETTO A464 seguito 3 — prima: «Text(catalogSubtitle)» sempre («0 songs» con L1).
+                if let catalogSubtitle {
+                    Text(catalogSubtitle)
+                        .font(.jbMono(.medium, size: 12 * sf))
+                        .tracking(0.5 * sf)
+                        .foregroundColor(QStageTheme.text2)
+                }
             }
             Spacer(minLength: 0)
             if !store.songs.isEmpty {
@@ -93,7 +97,12 @@ struct SongListView: View {
                 .font(.jbMono(.medium, size: 12 * sf))
                 .foregroundColor(QStageTheme.accent)
             }
-            fab(sf)
+            // A464 SEGUITO 2 (16/12/2026; seguito 2, 2.5; CD006 _3, foglio C, C2, firmato il 29/11: «Niente «+» e niente
+            // ricerca finche' vale L1») — con la libreria che non si legge il «+» non c'e': la canzone nuova non si
+            // salverebbe (R1). Torna quando la scrittura torna «tutto» o «senza-basi».
+            if !store.isLibraryNotLoaded {
+                fab(sf)
+            }
         }
         .padding(.horizontal, 16 * sf)
         .padding(.top, 8 * sf)
@@ -101,8 +110,10 @@ struct SongListView: View {
     }
 
     // A461 (mandato A461, par. 2.2; A2 di CD010) — «16 songs», non piu' «16 songs in catalog» (Models/CatalogTotalText.swift).
-    private var catalogSubtitle: String {
-        CatalogTotalText.songs(store.songs.count)
+    // A464 SEGUITO 3 (seguito 3, 2.3) — nil con la libreria non caricata (`CatalogTotalText.songs(_:libraryNotLoaded:)`).
+    // ⚠️ CORRETTO A464 seguito 3 — prima: «String», «CatalogTotalText.songs(store.songs.count)».
+    private var catalogSubtitle: String? {
+        CatalogTotalText.songs(store.songs.count, libraryNotLoaded: store.isLibraryNotLoaded)
     }
 
     // FAB "+" ambra: gradiente + glow, glifo scuro (mock CD).
@@ -123,7 +134,14 @@ struct SongListView: View {
 
     @ViewBuilder
     private func listOrEmpty(_ sf: CGFloat) -> some View {
-        if store.songs.isEmpty {
+        if store.songs.isEmpty && store.isLibraryNotLoaded {
+            // A464 (mandato A464, par. 2.1, 6.2) — con la libreria non caricata «No songs yet» direbbe il falso: il blocco
+            // del 6.2 (UI/QLive/QLiveEmptyStates.swift), con le due strade.
+            Spacer()
+            LibraryNotLoadedBlock(onRestore: { store.openRestorePicker(from: "songs") },
+                                  onStartNew: { store.askNewLibrary(from: "songs") })
+            Spacer()
+        } else if store.songs.isEmpty {
             Spacer()
             VStack(spacing: 10 * sf) {
                 Image(systemName: "music.note.list")

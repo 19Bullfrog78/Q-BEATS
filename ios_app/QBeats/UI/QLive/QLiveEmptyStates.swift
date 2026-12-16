@@ -141,12 +141,28 @@ private struct GoToQStageCTA: View {
 // .metrofab `margin-top:auto; padding:0 0 30px`) FUNZIONA solo se il container che ospiterà questa
 // view ha un'altezza esplicita/espansa (`.frame(maxHeight:.infinity)`), non deducibile
 // da qui: è un vincolo per l'integrazione futura (routing = fuori scope in questo atomo).
+// A464 (15/12/2026; mandato A464, par. 2.1, 6.2; seguito 1, 1.3) — con la libreria non caricata lo schermo dice il vero
+// (CD006 _3, 6.2; il foglio, C1): il triangolo ambra al posto dell'icona dello show, «Library not loaded» e «Fix it in
+// Q-Stage. Or just start the metronome below.»; il tasto «Go to Q-Stage» e il metronomo restano uguali. Il segno lo legge
+// lo schermo stesso dal negozio (`QBeatsStore.shared`, osservato come fa gia' QLiveShowsView): QLiveShowsView e
+// QLiveRootView non cambiano. In Q-Live nessuna delle due strade.
 struct NoShowsToPlayEmptyState: View {
     var onGoToQStage: () -> Void = {}
     var onMetroTap: () -> Void = {}
+    @ObservedObject private var store = QBeatsStore.shared
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.isLibraryNotLoaded {
+                EmptyStateLayout(
+                    icon: LibraryNotLoadedBadge(),
+                    title: CatalogText.libraryNotLoadedTitle,
+                    description: CatalogText.fixItInQStage
+                ) {
+                    GoToQStageCTA(onGoToQStage: onGoToQStage)
+                        .padding(.top, 4)
+                }
+            } else {
             EmptyStateLayout(
                 icon: EmptyIconBadge(strokeColor: Color.white.opacity(0.10)) {
                     Color.white.opacity(0.03)
@@ -164,10 +180,89 @@ struct NoShowsToPlayEmptyState: View {
                 GoToQStageCTA(onGoToQStage: onGoToQStage)
                     .padding(.top, 4)
             }
+            }
 
             MetroFAB(onTap: onMetroTap)
                 .padding(.bottom, 30)
         }
+    }
+}
+
+// MARK: - A464 · La libreria non caricata (mandato A464, par. 2.1, 6.2; seguito 1, 1.3)
+
+/// Il triangolo ambra dentro il riquadro dell'icona di oggi (`EmptyIconBadge`), come «No playable songs» qui sotto
+/// (CD006 _3, 6.2: «L'icona di tutti e tre e' il triangolo ambra dentro il riquadro dell'icona di oggi»).
+private struct LibraryNotLoadedBadge: View {
+    var body: some View {
+        EmptyIconBadge(strokeColor: QStageTheme.amber.opacity(0.3)) {
+            LinearGradient(
+                colors: [QStageTheme.amber.opacity(0.14), QStageTheme.amber.opacity(0.04)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+        } content: {
+            ZStack {
+                WarningTriangleShape()
+                    .stroke(QStageTheme.amber, style: StrokeStyle(lineWidth: 1.7 * 34 / 24, lineCap: .round, lineJoin: .round))
+                WarningMarkShape()
+                    .stroke(QStageTheme.amber, style: StrokeStyle(lineWidth: 1.8 * 34 / 24, lineCap: .round, lineJoin: .round))
+            }
+            .frame(width: 34, height: 34)
+        }
+    }
+}
+
+/// Il blocco di Q-Stage, Songs e Shows, con la libreria non caricata (CD006 _3, 6.2; il foglio, C2): lo stesso testo
+/// dell'avviso L1, parola per parola, e le due strade. Uno solo, qui accanto a `GoToQStageCTA`: SongListView e
+/// ShowsListView lo mostrano e basta. I due tasti hanno la forma del tasto quieto di oggi (`GoToQStageCTA`: bianco al 4%,
+/// raggio 13, JetBrains Mono Bold 12, alto almeno 44, spaziatura .8); niente tasto pieno e niente ambra (140 · A).
+/// «Restore from backup» sta sopra, con la scritta bianca piena e il bordo al 14% (`line2`); «Start new library» col
+/// bianco .55 (`text2`) e il bordo all'8% (`line`). Larghi tutta la colonna, uno sotto l'altro, 10 fra l'uno e l'altro,
+/// 4 sopra (il foglio, `.q-ctas`).
+struct LibraryNotLoadedBlock: View {
+    var onRestore: () -> Void = {}
+    var onStartNew: () -> Void = {}
+
+    var body: some View {
+        EmptyStateLayout(
+            icon: LibraryNotLoadedBadge(),
+            title: CatalogText.libraryNotLoadedTitle,
+            description: CatalogText.libraryNotLoadedMessage
+        ) {
+            VStack(spacing: 10) {
+                LibraryRoadCTA(title: CatalogText.restoreFromBackup, textColor: QStageTheme.text,
+                               borderColor: QStageTheme.line2, action: onRestore)
+                LibraryRoadCTA(title: CatalogText.startNewLibrary, textColor: QStageTheme.text2,
+                               borderColor: QStageTheme.line, action: onStartNew)
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+/// Un tasto del blocco: la forma di `GoToQStageCTA`, senza la freccia, largo tutta la colonna.
+private struct LibraryRoadCTA: View {
+    let title: String
+    let textColor: Color
+    let borderColor: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.jbMono(.bold, size: 12))
+                .tracking(0.8)
+                .foregroundColor(textColor)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.white.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 }
 

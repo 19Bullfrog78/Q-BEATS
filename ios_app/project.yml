@@ -114,8 +114,12 @@ targets:
         # iCloud entitlements rimosse temporaneamente per sbloccare TD #44:
         # exportArchive falliva perché QBeats_Dev_Profile su Apple Developer
         # Portal non ha la capability iCloud abilitata. Q-BEATS ha fallback
-        # automatico a Documents locale in QBeatsStore.swift:130-134, quindi
-        # l'app funziona senza iCloud (solo sync cross-device disabilitato).
+        # automatico a Documents locale (QBeatsStore.resolveBaseURL, in
+        # Store/QBeatsStore.swift), quindi l'app funziona senza iCloud (solo
+        # sync cross-device disabilitato).
+        # CORRETTO A464 (TD-commenti-falsi-e-codice-morto-dopo-a443): prima
+        # «automatico a Documents locale in QBeatsStore.swift:130-134, quindi»;
+        # la scelta della cartella oggi e' resolveBaseURL.
         # Ri-aggiungere quando la capability iCloud sarà abilitata nel profile.
         com.apple.developer.networking.multicast: true
         get-task-allow: true

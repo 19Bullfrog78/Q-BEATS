@@ -56,12 +56,32 @@ enum SavedStateRecovery {
 
     // MARK: La lettura
 
+    /// A464 (mandato A464, par. 2.10): un salvataggio che si decodifica ma ha un volume fuori dalla regola dei volumi
+    /// (`ImportedSettingsRule.isValidVolume`: i sette volumi, finiti e fra 0 e 1) vale come un salvataggio che non si
+    /// legge. L'app non scrive mai un volume fuori da 0…1, quindi un salvataggio cosi' non e' uno che l'app ha scritto.
     static func readSettings(_ data: Data?) -> SavedStateRead<AppSettings> {
         guard let data else { return .absent }
         guard let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
             return .unreadable(data)
         }
+        if outOfRangeVolume(settings) != nil {
+            return .unreadable(data)
+        }
         return .read(settings)
+    }
+
+    /// A464 (par. 2.10) — il primo dei sette volumi fuori dalla regola, col suo valore; nil se sono tutti validi.
+    static func outOfRangeVolume(_ settings: AppSettings) -> (field: String, value: Double)? {
+        let volumes: [(field: String, value: Double)] = [
+            (field: "accentVolume", value: settings.accentVolume),
+            (field: "beatVolume", value: settings.beatVolume),
+            (field: "subdivVolume", value: settings.subdivVolume),
+            (field: "ch1Volume", value: Double(settings.ch1Volume)),
+            (field: "ch2Volume", value: Double(settings.ch2Volume)),
+            (field: "ch3Volume", value: Double(settings.ch3Volume)),
+            (field: "ch4Volume", value: Double(settings.ch4Volume)),
+        ]
+        return volumes.first { !ImportedSettingsRule.isValidVolume($0.value) }
     }
 
     /// Una voce della mappa che puo' non leggersi: non fa fallire il resto.
@@ -137,8 +157,15 @@ enum SavedStateRecovery {
             return settings
         case .unreadable(let data):
             let aside = setAside(data, key: settingsKey, in: store, at: date)
-            notice.noteSettingsReset(
-                line: "impostazioni illeggibili byte:\(data.count) messe-da-parte:\(aside ?? "non-riuscito") poi:valori-di-fabbrica")
+            // A464 (par. 2.10): nel registro il campo e il valore del volume fuori misura.
+            if let decoded = try? JSONDecoder().decode(AppSettings.self, from: data),
+               let volume = outOfRangeVolume(decoded) {
+                notice.noteSettingsReset(
+                    line: "impostazioni fuori misura campo:\(volume.field) valore:\(volume.value) byte:\(data.count) messe-da-parte:\(aside ?? "non-riuscito") poi:valori-di-fabbrica")
+            } else {
+                notice.noteSettingsReset(
+                    line: "impostazioni illeggibili byte:\(data.count) messe-da-parte:\(aside ?? "non-riuscito") poi:valori-di-fabbrica")
+            }
             return AppSettings()
         }
     }

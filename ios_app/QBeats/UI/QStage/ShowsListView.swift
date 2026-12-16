@@ -114,10 +114,14 @@ struct ShowsListView: View {
                 .font(.custom("Inter-ExtraBold", size: 29))
                 .tracking(-0.6)
                 .foregroundColor(.white)
-            Text(showCountLabel)
-                .font(.jbMono(.medium, size: 12))
-                .tracking(0.5)
-                .foregroundColor(QStageTheme.text2)
+            // A464 SEGUITO 3 (16/12/2026; seguito 3, 2.3) — con la libreria non caricata la regola non da' testo e la
+            // riga non c'e'. ⚠️ CORRETTO A464 seguito 3 — prima: «Text(showCountLabel)» sempre («0 shows» con L1).
+            if let showCountLabel {
+                Text(showCountLabel)
+                    .font(.jbMono(.medium, size: 12))
+                    .tracking(0.5)
+                    .foregroundColor(QStageTheme.text2)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 8)
@@ -127,8 +131,10 @@ struct ShowsListView: View {
 
     // .cnt (§CSS) = conteggio TOTALE degli show (non del filtrato). Plurale Q12.
     // A461 (par. 2.2) — il testo, lo stesso di prima, viene dalla regola delle due testate (Models/CatalogTotalText.swift).
-    private var showCountLabel: String {
-        CatalogTotalText.shows(store.setlists.count)
+    // A464 SEGUITO 3 (seguito 3, 2.3) — nil con la libreria non caricata (`CatalogTotalText.shows(_:libraryNotLoaded:)`).
+    // ⚠️ CORRETTO A464 seguito 3 — prima: «String», «CatalogTotalText.shows(store.setlists.count)».
+    private var showCountLabel: String? {
+        CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)
     }
 
     // MARK: - Search row (.searchrow / .search / .sortbtn §CSS) — omessa nell'empty (punto 5)
@@ -192,7 +198,12 @@ struct ShowsListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.setlists.isEmpty {
+        if store.setlists.isEmpty && store.isLibraryNotLoaded {
+            // A464 (mandato A464, par. 2.1, 6.2) — con la libreria non caricata «No shows yet» direbbe il falso: il blocco
+            // del 6.2 (UI/QLive/QLiveEmptyStates.swift), con le due strade.
+            LibraryNotLoadedBlock(onRestore: { store.openRestorePicker(from: "shows") },
+                                  onStartNew: { store.askNewLibrary(from: "shows") })
+        } else if store.setlists.isEmpty {
             emptyStateQ13
         } else if visibleShows.isEmpty {
             noMatchHint

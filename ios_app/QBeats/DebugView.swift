@@ -26,10 +26,12 @@ struct DebugView: View {
     private enum ActiveModal: Identifiable {
         case export(URL)
         case importReview(BackupManifest)
+        case backup   // A464 (mandato A464, par. 2.7): «Export backup (.qbeats)» apre BackupView
         var id: String {
             switch self {
             case .export(let u): return "export:\(u.path)"
             case .importReview:  return "import"
+            case .backup:        return "backup"
             }
         }
     }
@@ -46,6 +48,8 @@ struct DebugView: View {
     // A443 seguito-2 (2.3): l'azione che aspetta la conferma; l'ultimo esito vive in CatalogTestBenchLog (fondo del
     // file), a vita di processo, e non si perde chiudendo il Debug.
     @State private var benchPending: CatalogTestBenchAction? = nil
+    // A464 (mandato A464, par. 2.9): quale guasto a comando e' armato.
+    @State private var faultsText = CatalogFaults.shared.statusText
     @ObservedObject private var benchLog = CatalogTestBenchLog.shared
     // --- A462 (mandato A462, par. 2.9 b) — il banco di prova di 6.6 (Models/SavedStateTestBench.swift) ---
     @State private var savedBenchSnapshot = SavedStateTestBench.snapshot(UserDefaults.standard)
@@ -65,8 +69,11 @@ struct DebugView: View {
     @State private var logExportFailed = false
     @State private var logExportNote: String? = nil
 
-    // Tipi accettati dal selettore file: il tipo custom .qbeats (registrato in
-    // project.yml) + zip (conformità) + data come rete di sicurezza debug.
+    // Tipi accettati dal selettore file: il tipo custom .qbeats (registrato in project.yml) + zip + data come rete di
+    // sicurezza debug. Da A462 il tipo .qbeats e' conforme a public.data e public.content, non a ZIP; i tipi non escludono
+    // nessun file (A460, M5).
+    // ⚠️ CORRETTO A464 (TD-commenti-falsi-e-codice-morto-dopo-a443) — prima: «project.yml) + zip (conformità) + data come
+    // rete di sicurezza debug.»: «zip (conformità)» non e' piu' vero da A462.
     private var qbeatsImportTypes: [UTType] {
         var types: [UTType] = []
         if let t = UTType("com.bullfrog.qbeats.backup") { types.append(t) }
@@ -75,42 +82,11 @@ struct DebugView: View {
         return types
     }
 
-    private func doDebugExport() {
-        backupError = nil
-        backupRefused = false
-        Task { @MainActor in
-            do {
-                // A443 (28/11/2026, par. 2.7) — prima di leggere canzoni e scalette aspetta il caricamento.
-                // A448 (03/12/2026, par. 2.3): e chiede il permesso, sul filo principale: coi dati di prova in memoria non
-                // legge niente (se fra la lettura e l'export si tornasse ai dati veri, partirebbe un backup di prova).
-                if let refusal = CatalogAccessError.exportRefusal(await QBeatsStore.shared.exportPermission()) {
-                    throw refusal
-                }
-                // settings: nil = backup del SOLO catalogo per il round-trip
-                // (niente sovrascrittura delle impostazioni al re-import).
-                let songs = QBeatsStore.shared.songs
-                let setlists = QBeatsStore.shared.setlists
-                let url = try await QBeatsBackupManager.export(
-                    settings: nil,
-                    songs: songs,
-                    setlists: setlists,
-                    includeAudio: false,
-                    store: QBeatsStore.shared
-                )
-                await MainActor.run {
-                    activeModal = .export(url)
-                    os_log("[DebugView] Export OK: %{public}@", log: .default, type: .default, url.lastPathComponent)
-                }
-            } catch {
-                await MainActor.run {
-                    backupRefused = error is CatalogAccessError
-                    backupError = backupRefused ? error.localizedDescription
-                                                : "Export fallito: \(error.localizedDescription)"
-                    os_log("[DebugView] Export error: %{public}@", log: .default, type: .error, error.localizedDescription)
-                }
-            }
-        }
-    }
+    // A464 (mandato A464, par. 2.7; Mauro, 15/12, b «C») — «Export backup (.qbeats)» apre BackupView, che ha gia' le
+    // scelte: tutte le canzoni, tutti gli show, «App settings» acceso, «Include audio» acceso. Il resto della schermata non
+    // cambia; e' un foglio di sistema, come quello dell'import.
+    // ⚠️ CORRETTO A464 (TD-backup-del-debug-senza-basi-e-senza-impostazioni) — qui c'era `doDebugExport()`, che esportava
+    // diretto con «settings: nil» e «includeAudio: false»: tolta.
 
     // MARK: - A443 SEGUITO-1 — lo strumento di prova dei file del catalogo
 
@@ -158,6 +134,7 @@ struct DebugView: View {
             }.value
             benchWriteMode = modeRaw
             benchSnapshot = done.1
+            faultsText = CatalogFaults.shared.statusText   // A464: il guasto del salvataggio si spegne da se' quando scatta
             if action != .refresh {
                 // A443 seguito-2 (2.3): l'esito, la sua ora e la riga di registro.
                 let outcome = done.0 ?? CatalogTestBenchOutcome(done: false, text: "Non fatto: la cartella dei dati non e' ancora scelta.")
@@ -188,6 +165,15 @@ struct DebugView: View {
     /// L'azione, sul filo principale (poche chiavi di UserDefaults); l'esito e lo stato tornano a schermo; una riga di
     /// registro per ogni azione che non e' «Aggiorna stato». Dopo «Rimetti» le impostazioni e la mappa rimesse entrano
     /// anche nel motore (se no il prossimo cambio di volume salverebbe sopra quelle di fabbrica che ha in memoria).
+    /// A464 (par. 2.9, 2.11) — i byte messi da parte di impostazioni e pedale, in sola lettura.
+    private var savedAsideText: String {
+        let defaults = UserDefaults.standard
+        let lines = SavedStateTestBench.asideLines(keys: Array(defaults.dictionaryRepresentation().keys)) {
+            defaults.data(forKey: $0)
+        }
+        return "messi da parte:" + (lines.isEmpty ? " nessuno" : "\n" + lines.joined(separator: "\n"))
+    }
+
     private func runSavedBench(_ action: SavedStateBenchAction) {
         let outcome = SavedStateTestBench.perform(action, in: UserDefaults.standard)
         if action == .restore, outcome.done {
@@ -317,7 +303,7 @@ struct DebugView: View {
 
                 // --- BACKUP / RESTORE (.qbeats) — TEST device B7-A5c ---
                 SwiftUI.Section("Backup / Restore (.qbeats · TEST)") {
-                    Button(action: { doDebugExport() }) {
+                    Button(action: { activeModal = .backup }) {
                         Label("Export backup (.qbeats)", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
@@ -358,8 +344,43 @@ struct DebugView: View {
                                 enabled: benchAvailability.breaks[.setlistsRemoved] ?? false)
                     benchButton("2d · backtracks.json rotto", .breakFile(.backtracksBroken),
                                 enabled: benchAvailability.breaks[.backtracksBroken] ?? false)
+                    // A464 (mandato A464, par. 2.9) — il temporaneo rimasto (par. 2.6).
+                    benchButton("2e · Temporaneo rimasto", .breakFile(.leftoverTemporary),
+                                enabled: benchAvailability.breaks[.leftoverTemporary] ?? false)
                     benchButton("3 · Rimetti i file veri", .restore, enabled: benchAvailability.restore)
                     benchButton("4 · Togli la copia", .removeCopy, enabled: benchAvailability.removeCopy)
+                    // A464 (mandato A464, par. 2.9) — i due guasti a comando (Models/CatalogFaults.swift), ognuno valido una
+                    // volta sola e poi spento da se'. Lo stato dice quale e' armato.
+                    Text(faultsText)
+                        .font(.system(.caption2, design: .monospaced))
+                    Button("Guasto: il prossimo salvataggio fallisce") {
+                        CatalogFaults.shared.armSaveFault()
+                        faultsText = CatalogFaults.shared.statusText
+                        os_log("[Q-BEATS][PROVA-A464] guasto armato:salvataggio", log: .default, type: .default)
+                    }
+                    Button("Guasto: alla prossima apertura la lettura di backtracks.json fallisce") {
+                        CatalogFaults.shared.armBacktracksReadFault()
+                        faultsText = CatalogFaults.shared.statusText
+                        os_log("[Q-BEATS][PROVA-A464] guasto armato:lettura-backtracks", log: .default, type: .default)
+                    }
+                    // A464 SEGUITO 2 (16/12/2026; seguito 2, 2.3 e 2.4; risposta al fermo, 1.1) — tre guasti in piu'
+                    // (Models/CatalogFaults.swift), ognuno valido una volta e poi spento da se'; i due delle basi uno per
+                    // volta. Nessuno tocca un file vero.
+                    Button("Guasto: il prossimo import del ripristino viene rifiutato") {
+                        CatalogFaults.shared.armRestoreImportFault()
+                        faultsText = CatalogFaults.shared.statusText
+                        os_log("[Q-BEATS][PROVA-A464] guasto armato:import-del-ripristino", log: .default, type: .default)
+                    }
+                    Button("Guasto: la base della prima canzone che ne ha una risulta assente") {
+                        CatalogFaults.shared.armMissingBaseFault()
+                        faultsText = CatalogFaults.shared.statusText
+                        os_log("[Q-BEATS][PROVA-A464] guasto armato:base-assente", log: .default, type: .default)
+                    }
+                    Button("Guasto: la copia della prossima base fallisce") {
+                        CatalogFaults.shared.armBaseCopyFault()
+                        faultsText = CatalogFaults.shared.statusText
+                        os_log("[Q-BEATS][PROVA-A464] guasto armato:copia-della-base", log: .default, type: .default)
+                    }
                     if let result = benchLog.lastText {
                         Text("\(benchLog.lastTime ?? "--:--:--") · \(result)").font(.caption)
                     }
@@ -386,6 +407,11 @@ struct DebugView: View {
                     savedBenchButton(.breakSettings)
                     savedBenchButton(.breakPedal)
                     savedBenchButton(.restore)
+                    // A464 (mandato A464, par. 2.9, 2.10, 2.11): un salvataggio leggibile con beatVolume 3.0, e i byte messi
+                    // da parte di impostazioni e pedale (chiave, byte, data), in sola lettura.
+                    savedBenchButton(.outOfRangeSettings)
+                    Text(savedAsideText)
+                        .font(.system(.caption2, design: .monospaced))
                     if let result = savedBenchResult {
                         Text(result).font(.caption)
                     }
@@ -881,6 +907,8 @@ struct DebugView: View {
                     ActivitySheet(items: [url])
                 case .importReview(let manifest):
                     ImportView(manifest: manifest, store: QBeatsStore.shared)
+                case .backup:
+                    BackupView(store: QBeatsStore.shared)
                 }
             }
         }
@@ -1584,6 +1612,7 @@ final class CatalogTestBenchLog: ObservableObject {
         case .breakFile(.songsBroken): return "2b"
         case .breakFile(.setlistsRemoved): return "2c"
         case .breakFile(.backtracksBroken): return "2d"
+        case .breakFile(.leftoverTemporary): return "2e"
         case .restore: return "3"
         case .removeCopy: return "4"
         }
@@ -1598,6 +1627,7 @@ final class CatalogTestBenchLog: ObservableObject {
         case .breakFile(.songsBroken): return "2b · songs.json rotto"
         case .breakFile(.setlistsRemoved): return "2c · Togli setlists.json"
         case .breakFile(.backtracksBroken): return "2d · backtracks.json rotto"
+        case .breakFile(.leftoverTemporary): return "2e · Temporaneo rimasto"
         case .restore: return "3 · Rimetti i file veri"
         case .removeCopy: return "4 · Togli la copia"
         }
@@ -1612,7 +1642,8 @@ final class CatalogTestBenchLog: ObservableObject {
         case .breakFile(.songsBroken): return "songs.json diventa un file con un JSON non valido."
         case .breakFile(.setlistsRemoved): return "setlists.json si toglie dalla cartella dei dati."
         case .breakFile(.backtracksBroken): return "backtracks.json diventa un file con un JSON non valido."
-        case .restore: return "Le modifiche fatte durante la prova si perdono."
+        case .breakFile(.leftoverTemporary): return "songs.json si toglie e il suo contenuto va in un temporaneo «.songs.json.<UUID>.tmp». Alla riapertura deve tornare al suo posto, senza L1."
+        case .restore: return "Le modifiche fatte durante la prova si perdono. Tornano anche la cartella delle basi com'era a «1» e si tolgono le cartelle di MessiDaParte nate dopo «1»."
         case .removeCopy: return "Si toglie la copia \(CatalogTestBench.copyFolderName); i file di adesso restano."
         }
     }

@@ -16,6 +16,8 @@ enum SavedStateBenchAction: Equatable, Sendable {
     case breakSettings
     case breakPedal
     case restore
+    /// A464 (mandato A464, par. 2.9): un salvataggio delle impostazioni che si legge, con beatVolume 3.0 (par. 2.10).
+    case outOfRangeSettings
 }
 
 /// Lo stato a schermo.
@@ -74,7 +76,7 @@ enum SavedStateTestBench {
         switch action {
         case .refresh: return true
         case .setAside: return !snapshot.copyPresent
-        case .breakSettings, .breakPedal, .restore: return snapshot.copyPresent
+        case .breakSettings, .breakPedal, .restore, .outOfRangeSettings: return snapshot.copyPresent
         }
     }
 
@@ -82,7 +84,7 @@ enum SavedStateTestBench {
     static func needsConfirmation(_ action: SavedStateBenchAction) -> Bool {
         switch action {
         case .refresh, .setAside: return false
-        case .breakSettings, .breakPedal, .restore: return true
+        case .breakSettings, .breakPedal, .restore, .outOfRangeSettings: return true
         }
     }
 
@@ -94,6 +96,7 @@ enum SavedStateTestBench {
         case .breakSettings: return "Rompi le impostazioni"
         case .breakPedal: return "Rompi la mappa del pedale"
         case .restore: return "Rimetti impostazioni e pedale"
+        case .outOfRangeSettings: return "Impostazioni fuori misura"
         }
     }
 
@@ -105,6 +108,7 @@ enum SavedStateTestBench {
         case .breakSettings: return "Le impostazioni salvate diventano byte che non si leggono. Poi chiudi Q-BEATS dal multitasking e riaprila, senza toccare altro."
         case .breakPedal: return "La mappa del pedale salvata diventa byte che non si leggono. Poi chiudi Q-BEATS dal multitasking e riaprila, senza toccare altro."
         case .restore: return "Rimette impostazioni e mappa del pedale dalla copia, e toglie la copia."
+        case .outOfRangeSettings: return "Le impostazioni salvate diventano un salvataggio che si legge ma con beatVolume 3.0, fuori da 0…1. Poi chiudi Q-BEATS dal multitasking e riaprila, senza toccare altro."
         }
     }
 
@@ -116,6 +120,7 @@ enum SavedStateTestBench {
         case .breakSettings: return "rompi-impostazioni"
         case .breakPedal: return "rompi-pedale"
         case .restore: return "rimetti"
+        case .outOfRangeSettings: return "impostazioni-fuori-misura"
         }
     }
 
@@ -149,6 +154,30 @@ enum SavedStateTestBench {
             store.removeSavedData(forKey: pedalCopyKey)
             store.removeSavedData(forKey: copyMarkerKey)
             return SavedStateBenchOutcome(done: true, text: "Impostazioni e mappa del pedale rimesse dalla copia.")
+        case .outOfRangeSettings:
+            store.setSavedData(outOfRangeSettingsBytes(), forKey: SavedStateRecovery.settingsKey)
+            return SavedStateBenchOutcome(
+                done: true,
+                text: "Impostazioni fuori misura (beatVolume 3.0). Ora chiudi Q-BEATS dal multitasking e riaprila: atteso «Settings reset».")
+        }
+    }
+
+    /// A464 (par. 2.9) — i byte di un salvataggio che si legge, con beatVolume 3.0 e gli altri campi di fabbrica.
+    static func outOfRangeSettingsBytes() -> Data {
+        var settings = AppSettings()
+        settings.beatVolume = 3.0
+        return (try? JSONEncoder().encode(settings)) ?? Data()
+    }
+
+    /// A464 (mandato A464, par. 2.9, 2.11) — i byte messi da parte di impostazioni e pedale, in sola lettura: una riga per
+    /// chiave, «<chiave> · <byte> B · <data>», in ordine di chiave. La data e' il pezzo dopo «.illeggibile.».
+    static func asideLines(keys: [String], data: (String) -> Data?) -> [String] {
+        let prefixes = [SavedStateRecovery.settingsKey, SavedStateRecovery.pedalKey]
+            .map { $0 + SavedStateRecovery.asideMarker }
+        return keys.filter { key in prefixes.contains { key.hasPrefix($0) } }.sorted().map { key in
+            let stamp = key.components(separatedBy: SavedStateRecovery.asideMarker).last ?? "-"
+            let bytes = data(key)?.count ?? 0
+            return "\(key) · \(bytes) B · \(stamp)"
         }
     }
 

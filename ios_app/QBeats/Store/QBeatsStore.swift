@@ -41,9 +41,13 @@ final class QBeatsStore: ObservableObject {
     /// La fila degli avvisi del catalogo: un oggetto a parte, cosi' la radice osserva solo lei.
     let alerts: CatalogAlertQueue
 
+    /// A464 (mandato A464, par. 2.1, 6.2) — la libreria non e' caricata (la scrittura e' «niente» a caricamento finito):
+    /// lo leggono gli schermi vuoti di Q-Stage e di Q-Live. Falso prima della fine del caricamento.
+    @Published private(set) var isLibraryNotLoaded = false
+
     private lazy var persistence: CatalogPersistence = CatalogPersistence(
         folderProvider: { QBeatsStore.resolveBaseURL() },
-        io: .live,
+        io: QBeatsStore.catalogIO,
         memory: CatalogMemoryAccess(
             read: { [unowned self] in
                 CatalogContents(songs: self.songs, setlists: self.setlists, backtracks: self.backtracks)
@@ -57,7 +61,38 @@ final class QBeatsStore: ObservableObject {
         log: { [unowned self] event in
             QBeatsStore.writeLog(event)
             self.logNotAdmitted(after: event)
+        },
+        stateChanged: { [unowned self] mode in
+            let notLoaded = mode == .niente
+            if self.isLibraryNotLoaded != notLoaded { self.isLibraryNotLoaded = notLoaded }
         })
+
+    /// A464 (mandato A464, par. 2.9) — l'accesso al disco del catalogo. Nelle build DEBUG porta i due guasti a comando del
+    /// banco (Models/CatalogFaults.swift), ognuno valido una volta sola; nelle build senza DEBUG e' `.live`, e il codice
+    /// del guasto non c'e'.
+    private static var catalogIO: CatalogDiskIO {
+        #if DEBUG
+        let live = CatalogDiskIO.live
+        var io = live
+        io.readFile = { file in
+            if file.lastPathComponent == CatalogFile.backtracks.rawValue,
+               CatalogFaults.shared.takeBacktracksReadFault() {
+                return .readFailed("guasto a comando: la lettura di backtracks.json fallisce")
+            }
+            return live.readFile(file)
+        }
+        io.writeTemporary = { data, temporary in
+            if CatalogFaults.shared.takeSaveFault() {
+                throw NSError(domain: "QBeats.guasto", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "guasto a comando: il salvataggio fallisce"])
+            }
+            try live.writeTemporary(data, temporary)
+        }
+        return io
+        #else
+        return .live
+        #endif
+    }
 
     private init() {
         alerts = CatalogAlertQueue()
@@ -132,7 +167,11 @@ final class QBeatsStore: ObservableObject {
         persistence.sceneEnteredBackground()
     }
 
-    /// Il caso .active del gestore di scenePhase: con la scrittura niente, il nuovo tentativo.
+    /// Il caso .active del gestore di scenePhase. Conta solo un ritorno vero dallo sfondo, cioe' un .active dopo un
+    /// .background (`CatalogPersistence.sceneBecameActive`): con la scrittura niente parte il nuovo tentativo; da A464
+    /// (par. 2.5), con senza-basi, la rilettura del solo backtracks.json.
+    /// ⚠️ CORRETTO A464 (TD-commenti-falsi-e-codice-morto-dopo-a443) — prima diceva «Il caso .active del gestore di
+    /// scenePhase: con la scrittura niente, il nuovo tentativo.», senza la condizione del ritorno dallo sfondo.
     func sceneBecameActive() {
         persistence.sceneBecameActive()
     }
@@ -341,9 +380,8 @@ final class QBeatsStore: ObservableObject {
         })
     }
 
-    func backtrack(for filename: String) -> BacktrackFile? {
-        backtracks.first { $0.filename == filename }
-    }
+    // ⚠️ CORRETTO A464 (TD-commenti-falsi-e-codice-morto-dopo-a443) — qui c'era
+    // «func backtrack(for filename: String) -> BacktrackFile?», senza chiamanti: tolta.
 
     // MARK: - Import / export (A443, par. 2.7)
 
@@ -501,6 +539,150 @@ final class QBeatsStore: ObservableObject {
         case .realDataBack(let songs, let setlists, let backtracks):
             os_log("[Q-BEATS][STORE] ritorno ai dati veri canzoni:%d scalette:%d basi:%d",
                    log: .default, type: .default, songs, setlists, backtracks)
+        case .note(let line):
+            // A464 (par. 2.2, 2.3, 2.5, 2.6, 2.1): le messe da parte, i temporanei, la rilettura, le strade.
+            os_log("[Q-BEATS][STORE] %{public}@", log: .default, type: .default, line)
+        }
+    }
+
+    // MARK: - A464 · Le due strade di L1 (mandato A464, par. 2.1, 2.4)
+
+    /// Coi dati di prova in memoria una strada e' rifiutata come una modifica (4.2), prima di toccare qualunque file.
+    private func refuseRoadForTestData(_ road: String) -> Bool {
+        guard testData.isLoaded else { return false }
+        os_log("[Q-BEATS][STRADE] strada rifiutata da:%{public}@ motivo:dati-di-prova", log: .default, type: .default, road)
+        alerts.receive(.rifiutato(.datiDiProva), origin: .screen)
+        return true
+    }
+
+    /// «Restore from backup» (L1, lo schermo vuoto di Songs o di Shows): il selettore dei file di iOS, solo `.qbeats`
+    /// (`.fileImporter` in UI/AppRootView.swift).
+    func openRestorePicker(from road: String) {
+        guard !refuseRoadForTestData(road) else { return }
+        os_log("[Q-BEATS][STRADE] selettore aperto da:%{public}@", log: .default, type: .default, road)
+        LibraryRestoreSession.shared.isPickerOpen = true
+    }
+
+    /// Il file scelto: si apre con `startAccessingSecurityScopedResource` e si chiude con
+    /// `stopAccessingSecurityScopedResource` come il Debug (A460, M5), e si legge con la lettura di oggi (`parse`). Se non
+    /// si legge o non e' un backup: 6.3. Se si legge: la conferma.
+    func restorePicked(_ result: Result<URL, Error>) async {
+        switch result {
+        case .failure(let error):
+            os_log("[Q-BEATS][STRADE] selettore non riuscito errore:%{public}@", log: .default, type: .error,
+                   String(describing: error))
+        case .success(let url):
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let manifest = try await QBeatsBackupManager.parse(url)
+                askRestore(manifest: manifest, origin: .picker)
+            } catch {
+                os_log("[Q-BEATS][STRADE] ripristino: il file non si legge errore:%{public}@", log: .default, type: .error,
+                       String(describing: error))
+                alerts.showImmediately(.fileUnreadable)
+            }
+        }
+    }
+
+    /// La conferma «Restore this backup?», col backup gia' letto (dal selettore o dal foglio dell'import, tasto sotto I1).
+    func askRestore(manifest: BackupManifest, origin: LibraryRestoreSession.Origin) {
+        let session = LibraryRestoreSession.shared
+        if refuseRoadForTestData(origin.rawValue) {
+            if origin == .picker { QBeatsBackupManager.removeExtracted(manifest, where: "ripristino-rifiutato") }
+            return
+        }
+        if let old = session.pending, old.origin == .picker, old.manifest.extractedDir != manifest.extractedDir {
+            QBeatsBackupManager.removeExtracted(old.manifest, where: "ripristino-sostituito")
+        }
+        let id = UUID()
+        session.pending = LibraryRestoreSession.Pending(id: id, manifest: manifest, origin: origin)
+        os_log("[Q-BEATS][STRADE] conferma del ripristino da:%{public}@ canzoni:%d show:%d", log: .default,
+               type: .default, origin.rawValue, manifest.songs.count, manifest.setlists.count)
+        alerts.showRestoreConfirm(LibraryRestorePrompt(id: id, songs: manifest.songs.count,
+                                                       shows: manifest.setlists.count))
+    }
+
+    /// «Cancel» nella conferma: niente cambia; la cartella estratta dal selettore si toglie (quella del foglio la toglie
+    /// la chiusura del foglio).
+    func cancelRestore(_ promptID: UUID) {
+        let session = LibraryRestoreSession.shared
+        guard let pending = session.pending, pending.id == promptID else { return }
+        session.pending = nil
+        os_log("[Q-BEATS][STRADE] ripristino annullato da:%{public}@", log: .default, type: .default,
+               pending.origin.rawValue)
+        if pending.origin == .picker { QBeatsBackupManager.removeExtracted(pending.manifest, where: "ripristino-annullato") }
+    }
+
+    /// «Restore»: la messa da parte e la libreria vuota (`CatalogPersistence.beginRestore`), poi TUTTE le canzoni e TUTTI
+    /// gli show del backup col passo dell'import di oggi (stessi controlli: l'ammissibile, lo show accorciato, la regola
+    /// delle basi di A462), con le basi audio e senza le impostazioni; il risultato col titolo «Library restored».
+    func restoreLibrary(_ promptID: UUID) async {
+        let session = LibraryRestoreSession.shared
+        guard let pending = session.pending, pending.id == promptID else { return }
+        session.pending = nil
+        session.begin(pending.manifest)
+        let start = await persistence.beginRestore()
+        switch start {
+        case .refused:
+            break   // 4.2 e' gia' in fila (CatalogPersistence.beginRestore)
+        case .notNeeded, .asideFailed:
+            alerts.showImmediately(.restoreFailed)
+        case .ready:
+            do {
+                let result = try await QBeatsBackupManager.importSelected(
+                    manifest: pending.manifest,
+                    importSettings: false,
+                    songIDs: Set(pending.manifest.songs.map(\.song.id)),
+                    setlistIDs: Set(pending.manifest.setlists.map(\.setlist.id)),
+                    includeAudio: true,
+                    store: self)
+                os_log("[Q-BEATS][STRADE] ripristino fatto canzoni:%d show:%d basi:%d non-salvato:%d", log: .default,
+                       type: .default, result.songsImported, result.setlistsImported, result.audioFilesImported,
+                       result.notSavedToDevice ? 1 : 0)
+                persistence.forgetRestoreUndo()
+                session.finish(pending.manifest, result: result)
+                if pending.origin == .picker {
+                    session.sheetManifest = pending.manifest
+                    ImportSheetPresence.shared.isOpen = true
+                }
+            } catch {
+                // Non succede: a messa da parte fatta la scrittura e' «tutto» e i dati di prova non entrano. Se succede, il
+                // registro e l'avviso del rifiuto di oggi.
+                // ⚠️ CORRETTO A464 seguito 2 (16/12/2026; seguito 2, 2.3; N1 della verifica del seguito 1; risposta al
+                // fermo, 1.1): «l'avviso del rifiuto di oggi» non c'era, e la libreria restava vuota senza che lo schermo
+                // lo dicesse. Puo' succedere coi dati di prova caricati in mezzo (QBeatsBackupManager.importSelected, i
+                // due punti del rifiuto) e, nelle build DEBUG, col guasto a comando. Ora: la riga del rifiuto; il ritorno
+                // della libreria com'era (`CatalogPersistence.undoRestore`, con la sua riga); «Couldn't restore» ·
+                // «Nothing changed. Try again.». Se il ritorno non e' completo vale il limite N2: niente si toglie,
+                // quello che resta e' in MessiDaParte, il registro lo dice.
+                os_log("[Q-BEATS][STRADE] ripristino: import rifiutato errore:%{public}@", log: .default, type: .error,
+                       error.localizedDescription)
+                _ = await persistence.undoRestore()
+                alerts.showImmediately(.restoreFailed)
+            }
+        }
+        session.end()
+        if pending.origin == .picker { QBeatsBackupManager.removeExtracted(pending.manifest, where: "ripristino") }
+    }
+
+    /// «Start new library» in L1 o nello schermo vuoto di Q-Stage: la conferma «Start a new library?».
+    func askNewLibrary(from road: String) {
+        guard !refuseRoadForTestData(road) else { return }
+        os_log("[Q-BEATS][STRADE] conferma della libreria nuova da:%{public}@", log: .default, type: .default, road)
+        alerts.showImmediately(.newLibraryConfirm)
+    }
+
+    /// Il tasto «Start new library» della conferma: riuscita «New library ready», non riuscita «Couldn't start a new
+    /// library».
+    func startNewLibrary() async {
+        switch await persistence.startNewLibrary() {
+        case .done:
+            alerts.showImmediately(.newLibraryReady)
+        case .refused:
+            break   // 4.2 e' gia' in fila
+        case .notNeeded, .failed:
+            alerts.showImmediately(.newLibraryFailed)
         }
     }
 
@@ -512,5 +694,75 @@ final class QBeatsStore: ObservableObject {
         }
         logger.warning("iCloud container unavailable — using local Documents")
         return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+}
+
+// MARK: - A464 · Il ripristino in corso (mandato A464, par. 2.1 a, 2.4)
+
+/// Il backup letto in attesa della conferma, il ripristino in corso e il suo risultato; il selettore dei file aperto.
+/// Lo leggono AppRootView (il selettore), QBeatsApp (il foglio del risultato per la strada dal selettore) e ImportView
+/// (il titolo «Library restored», il foglio che non si chiude durante il ripristino). Sul filo principale.
+@MainActor
+final class LibraryRestoreSession: ObservableObject {
+    static let shared = LibraryRestoreSession()
+
+    enum Origin: String {
+        case picker = "selettore"
+        case importSheet = "foglio-dell-import"
+    }
+
+    struct Pending {
+        let id: UUID
+        let manifest: BackupManifest
+        let origin: Origin
+    }
+
+    /// Il selettore dei file di iOS, aperto da L1 o dagli schermi vuoti di Q-Stage.
+    @Published var isPickerOpen = false
+    /// La cartella estratta del backup che si sta rimettendo; nil se nessun ripristino e' in corso.
+    @Published private(set) var runningDir: URL?
+    /// La cartella estratta del backup rimesso e il suo risultato.
+    @Published private(set) var restoredDir: URL?
+    @Published private(set) var restoredResult: ImportResult?
+    /// Il backup del foglio del risultato quando la strada e' partita dal selettore (il foglio della radice).
+    @Published var sheetManifest: BackupManifest?
+
+    var pending: Pending?
+
+    private init() {}
+
+    func begin(_ manifest: BackupManifest) {
+        runningDir = manifest.extractedDir
+    }
+
+    func finish(_ manifest: BackupManifest, result: ImportResult) {
+        restoredDir = manifest.extractedDir
+        restoredResult = result
+    }
+
+    func end() {
+        runningDir = nil
+    }
+
+    /// Il risultato del ripristino di questo backup, se c'e'.
+    func result(for manifest: BackupManifest) -> ImportResult? {
+        guard let dir = manifest.extractedDir, dir == restoredDir else { return nil }
+        return restoredResult
+    }
+
+    func isRestoring(_ manifest: BackupManifest) -> Bool {
+        guard let dir = manifest.extractedDir else { return false }
+        return dir == runningDir
+    }
+
+    /// Il foglio di questo backup si e' chiuso: il suo risultato e il foglio della radice non servono piu'.
+    func sheetClosed(_ manifest: BackupManifest) {
+        if let dir = manifest.extractedDir, dir == restoredDir {
+            restoredDir = nil
+            restoredResult = nil
+        }
+        if sheetManifest?.extractedDir == manifest.extractedDir {
+            sheetManifest = nil
+        }
     }
 }

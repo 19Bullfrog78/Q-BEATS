@@ -17,7 +17,13 @@ struct ImportView: View {
     @State private var importErrorIsRefusal = false
     /// A443 (28/11/2026, par. 2.7) — dopo I1 «Import» resta spento: la cartella dell'archivio e' gia' tolta; il foglio
     /// si chiude con «Cancel» e l'import si rifa' riaprendo il file.
+    /// ⚠️ CORRETTO A464 — «la cartella dell'archivio e' gia' tolta» non e' piu' vero (par. 2.4: resta finche' il foglio e'
+    /// aperto, per il tasto sotto I1); «Import» resta spento perche' la libreria non e' caricata.
     @State private var importRefused = false
+    /// A464 (mandato A464, par. 2.1; CD006 _3, I1 e 131 A) — il rifiuto dell'import, per il tasto sotto I1.
+    @State private var refusal: CatalogAccessError? = nil
+    /// A464 (par. 2.1 a, 2.4) — il ripristino in corso e il suo risultato.
+    @ObservedObject private var restoreSession = LibraryRestoreSession.shared
 
     init(manifest: BackupManifest, store: QBeatsStore) {
         self.manifest = manifest
@@ -34,8 +40,11 @@ struct ImportView: View {
 
     var body: some View {
         NavigationStack {
-            if let result = importResult {
-                resultView(result)
+            // A464 (par. 2.1 a): il risultato di un ripristino di questo backup, col titolo «Library restored».
+            if let restored = restoreSession.result(for: manifest) {
+                resultView(restored, restored: true)
+            } else if let result = importResult {
+                resultView(result, restored: false)
             } else {
                 Form {
                     SwiftUI.Section {
@@ -63,7 +72,7 @@ struct ImportView: View {
                                         .foregroundColor(selectedSongIDs.contains(entry.song.id)
                                                          ? .accentColor : .secondary)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.song.name)
+                                        Text(CatalogDeletion.songName(entry.song)) // A464 SEGUITO 3 (16/12/2026; seguito 3, 2.2) «Untitled song», solo a schermo. ⚠️ CORRETTO A464 seguito 3 — prima: «Text(entry.song.name)».
                                         if entry.audioFilename != nil {
                                             Text("Include audio").font(.caption2).foregroundColor(.secondary)
                                         }
@@ -87,7 +96,7 @@ struct ImportView: View {
                         } else {
                             ForEach(manifest.setlists, id: \.setlist.id) { entry in
                                 CheckRow(
-                                    label: entry.setlist.name,
+                                    label: CatalogDeletion.showName(entry.setlist), // A464 SEGUITO 3 (16/12/2026; seguito 3, 2.2) «Untitled show», solo a schermo. ⚠️ CORRETTO A464 seguito 3 — prima: «label: entry.setlist.name».
                                     isSelected: selectedSetlistIDs.contains(entry.setlist.id)
                                 ) {
                                     if selectedSetlistIDs.contains(entry.setlist.id) {
@@ -110,6 +119,15 @@ struct ImportView: View {
                         SwiftUI.Section {
                             if importErrorIsRefusal {
                                 CatalogRefusalRow(text: err)
+                                // A464 (mandato A464, par. 2.1; CD006 _3, I1, 131 A) — sotto la riga di I1, il tasto che
+                                // fa la strada (a) col file gia' aperto: dritto alla conferma. Un tasto del foglio di sistema,
+                                // col blu dei tasti del foglio, come «Import». Solo per I1 (la libreria non caricata).
+                                if refusal == .importRefused {
+                                    Button(CatalogText.restoreFromThisBackup) {
+                                        store.askRestore(manifest: manifest, origin: .importSheet)
+                                    }
+                                    .disabled(restoreSession.isRestoring(manifest))
+                                }
                             } else {
                                 Text(err).foregroundColor(.red).font(.caption)
                             }
@@ -122,7 +140,7 @@ struct ImportView: View {
                     ToolbarItem(placement: .navigationBarLeading) {
                         // A443 (par. 2.7) — spento mentre l'import gira, come «Import».
                         Button("Cancel") { dismiss() }
-                            .disabled(isImporting)
+                            .disabled(isImporting || restoreSession.isRestoring(manifest))
                     }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button(action: doImport) {
@@ -142,7 +160,14 @@ struct ImportView: View {
         // sheet by dragging it down», iOS 15.0 e dopo,
         // https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled(_:)), cosi' il risultato
         // non si perde chiudendo il foglio a meta'.
-        .interactiveDismissDisabled(isImporting)
+        .interactiveDismissDisabled(isImporting || restoreSession.isRestoring(manifest))
+        // A464 (mandato A464, par. 2.4) — la cartella estratta vive quanto il foglio: si toglie quando il foglio si chiude,
+        // in ogni modo («Cancel», trascinandolo, «Close» dopo il risultato). Prima la toglieva `importSelected`, anche
+        // dopo I1, e quel backup non si poteva piu' rimettere dal foglio.
+        .onDisappear {
+            QBeatsBackupManager.removeExtracted(manifest, where: "foglio-chiuso")
+            restoreSession.sheetClosed(manifest)
+        }
     }
 
     // A445 (29/11/2026; mandato A445, par. 2.4 e 2.8; CD006 _3, 3.1, 3.2 e 133; il foglio, sezione D2) — il risultato:
@@ -152,7 +177,7 @@ struct ImportView: View {
     // carattere di iOS (CD006 §2, regola 8): le righe nuove usano i caratteri di sistema come le vicine, e crescono col
     // testo grande come loro.
     @ViewBuilder
-    private func resultView(_ result: ImportResult) -> some View {
+    private func resultView(_ result: ImportResult, restored: Bool) -> some View {
         VStack(spacing: 24) {
             if result.nothingImported {
                 Image(systemName: "exclamationmark.triangle")
@@ -164,7 +189,8 @@ struct ImportView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 64))
                     .foregroundColor(.green)
-                Text("Import complete")
+                // A464 (mandato A464, par. 2.1 a; CD006 _3, 6.1 a): dopo un ripristino, «Library restored».
+                Text(restored ? CatalogText.libraryRestoredTitle : "Import complete")
                     .font(.headline)
             }
             List {
@@ -288,6 +314,7 @@ struct ImportView: View {
                 if let accessError = error as? CatalogAccessError, accessError.isImportRefusal {
                     importRefused = true
                     importErrorIsRefusal = true
+                    refusal = accessError
                 }
                 os_log("[ImportView] Import error: %{public}@", log: .default, type: .error,
                        error.localizedDescription)
