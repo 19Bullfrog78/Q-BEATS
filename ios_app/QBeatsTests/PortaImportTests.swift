@@ -889,27 +889,30 @@ final class PortaImportAccentiTests: XCTestCase {
     }
 
     func testD04TheResetAccentsTableForMeters1To16() {
-        // D2: gli accenti di una sezione nuova ([1, 0, 0, 0]) portati al metro come fa l'editor (si taglia, o si allunga
+        // D2: gli accenti di una sezione nuova ([2, 1, 1, 1]) portati al metro come fa l'editor (si taglia, o si allunga
         // con 1).
+        // ⚠️ CORRETTO A467 (17/12/2026; mandato A467, par. 2.1 e 4 a; 152 B con 154 A) — prima: la sezione nuova era
+        // [1, 0, 0, 0] e la tabella partiva da quella (1: [1], 4: [1, 0, 0, 0], 16: [1, 0, 0, 0] e dodici 1). Adesso
+        // l'accento solo sull'uno, gli altri battiti normali, in ogni metro.
         let expected: [UInt32: [UInt8]] = [
-            1: [1],
-            2: [1, 0],
-            3: [1, 0, 0],
-            4: [1, 0, 0, 0],
-            5: [1, 0, 0, 0, 1],
-            6: [1, 0, 0, 0, 1, 1],
-            7: [1, 0, 0, 0, 1, 1, 1],
-            8: [1, 0, 0, 0, 1, 1, 1, 1],
-            9: [1, 0, 0, 0, 1, 1, 1, 1, 1],
-            10: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1],
-            11: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1],
-            12: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
-            13: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-            14: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-            15: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-            16: [1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            1: [2],
+            2: [2, 1],
+            3: [2, 1, 1],
+            4: [2, 1, 1, 1],
+            5: [2, 1, 1, 1, 1],
+            6: [2, 1, 1, 1, 1, 1],
+            7: [2, 1, 1, 1, 1, 1, 1],
+            8: [2, 1, 1, 1, 1, 1, 1, 1],
+            9: [2, 1, 1, 1, 1, 1, 1, 1, 1],
+            10: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            11: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            12: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            13: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            14: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            15: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+            16: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
         ]
-        XCTAssertEqual(SongSection.makeDefault().accentPattern, [1, 0, 0, 0], "gli accenti di una sezione nuova")
+        XCTAssertEqual(SongSection.makeDefault().accentPattern, [2, 1, 1, 1], "gli accenti di una sezione nuova")
         for beats in UInt32(1)...16 {
             let reset = SectionAdmissibility.resetAccents(beatsPerBar: beats)
             XCTAssertEqual(reset, expected[beats], "metro \(beats)")

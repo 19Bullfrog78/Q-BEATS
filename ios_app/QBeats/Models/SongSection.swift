@@ -62,7 +62,10 @@ extension SongSection {
             beatUnit: 4,
             repetitions: 1,
             notes: "",
-            accentPattern: [1, 0, 0, 0],
+            // A467 (17/12/2026; mandato A467, par. 2.1; 152 B con 154 A, Mauro 15/12 e 17/12) — l'accento solo sull'uno,
+            // gli altri battiti normali: il motore accenta dove c'e' 2 (AudioEngine.swift). Le sezioni gia' salvate non
+            // passano da qui. ⚠️ CORRETTO A467 — prima: «accentPattern: [1, 0, 0, 0],» (nessun accento sull'uno).
+            accentPattern: [2, 1, 1, 1],
             subdivisionMultiplier: 1,
             swingRatio: 0.5
         )
