@@ -12,8 +12,10 @@ import SwiftUI
 // QLiveRootView, referenziata e a schermo. 🔴 Chiusura visiva = gate device S4b.
 //
 // DECISIONI (ratificate, con fonte):
-//  · READ-ONLY: nessuna scrittura su QBeatsStore. Il badge .ro «Read-only» sostituisce
-//    il conteggio .cnt di Q-Stage (§markup frame ②: scrhead ha .ro, NON .cnt).
+//  · READ-ONLY: nessuna scrittura su QBeatsStore. Il badge .ro «Read-only» sta a destra del titolo; il totale
+//    degli show sta sotto il titolo, come in Q-Stage › Shows (A467, CD012 C6).
+//    ⚠️ CORRETTO A467 (17/12/2026; mandato A467, par. 2.4 a) — prima: «Il badge .ro «Read-only» sostituisce
+//    il conteggio .cnt di Q-Stage (§markup frame ②: scrhead ha .ro, NON .cnt).»
 //  · SORT EREDITATO da Q-Stage in sola lettura (Q15): NESSUN .sortbtn qui; l'ordine è
 //    riletto da `store.sortedSetlists` (stato condiviso). La SEARCH invece è LOCALE
 //    (@State qui), come in ShowsListView (Q15: solo l'ordine è condiviso).
@@ -66,10 +68,15 @@ struct QLiveShowsView: View {
         return store.sortedSetlists(filtered)
     }
 
+    // A467 (17/12/2026; mandato A467, par. 2.4 b, decisione del referee) — il fondo dello schermo in un valore solo: lo
+    // usano il fondo nel `body` e la sfumatura in fondo alla lista (`showList`), cosi' i due non si separano.
+    // ⚠️ CORRETTO A467 — prima: «Color(hex: "#0e0e10")» scritto nel `body`.
+    private let screenBackground = Color(hex: "#0e0e10")
+
     var body: some View {
         ZStack {
             // --qlive-bg #0e0e10: resta inline nelle viste Q-Live (QLiveKit, nota di testa).
-            Color(hex: "#0e0e10")
+            screenBackground
                 .ignoresSafeArea()
                 // Q20 §2, gesto perdonante: tap fuori dal campo congeda (non il canonico).
                 .onTapGesture { searchFieldFocused = false }
@@ -133,20 +140,38 @@ struct QLiveShowsView: View {
         }
     }
 
-    // MARK: - Header (.scrhead §CSS) — h1 + badge .ro (NON .cnt: Q-Live è read-only)
+    // MARK: - Header (.scrhead §CSS) — h1 col totale sotto + badge .ro a destra del titolo
+    // ⚠️ CORRETTO A467 (17/12/2026; mandato A467, par. 2.4 a) — prima: «h1 + badge .ro (NON .cnt: Q-Live è read-only)».
 
     private var scrhead: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("Shows")
-                .font(.custom("Inter-ExtraBold", size: 29))
-                .tracking(-0.6)
-                .foregroundColor(.white)
+            // A467 (par. 2.4 a; CD012 C6, punto 1) — il totale sotto il titolo, nella veste di Q-Stage › Shows
+            // (UI/QStage/ShowsListView.swift, `scrhead`): JetBrains Mono medium 12, tracking 0.5, `text2`, 3 sotto il
+            // titolo. «Read-only» resta nella riga del titolo: la prima linea di base del blocco e' quella di «Shows».
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Shows")
+                    .font(.custom("Inter-ExtraBold", size: 29))
+                    .tracking(-0.6)
+                    .foregroundColor(.white)
+                if let showCountLabel {
+                    Text(showCountLabel)
+                        .font(.jbMono(.medium, size: 12))
+                        .tracking(0.5)
+                        .foregroundColor(QStageTheme.text2)
+                }
+            }
             Spacer(minLength: 0)
             roBadge
         }
         .padding(.top, 8)
         .padding(.horizontal, 18)
         .padding(.bottom, 12)
+    }
+
+    // A467 (par. 2.4 a) — il totale di tutti gli show, anche con la ricerca attiva; nil con la libreria non caricata (la
+    // riga non c'e'). La stessa regola e lo stesso testo di Q-Stage › Shows (Models/CatalogTotalText.swift).
+    private var showCountLabel: String? {
+        CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)
     }
 
     // .ro (§CSS): lucchetto 11×11 + «Read-only» JetBrains Mono 9.5/700, ls 1, UPPERCASE,
@@ -267,11 +292,58 @@ struct QLiveShowsView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)   // inset di scroll (come ShowsListView)
+            // A467 (17/12/2026; mandato A467, par. 2.4 c) — il fondo del contenuto, inset compreso, nello spazio dello
+            // schermo: `GeometryReader` (iOS 13.0+, https://developer.apple.com/documentation/swiftui/geometryreader) e
+            // `preference(key:value:)` (iOS 13.0+,
+            // https://developer.apple.com/documentation/swiftui/view/preference(key:value:)), dietro la lista con
+            // `background(alignment:content:)` (iOS 15.0+,
+            // https://developer.apple.com/documentation/swiftui/view/background(alignment:content:)).
+            .background {
+                GeometryReader { geo in
+                    Color.clear.preference(key: ShowListContentBottomKey.self, value: Self.globalFrame(geo).maxY)
+                }
+            }
         }
         // Q20 §2, gesto perdonante: swipe giù interattivo. iOS 16.0+ confermato a fonte
         // (Apple Developer Documentation, scrolldismisseskeyboard(_:).json → introduced 16.0),
         // combacia col minimo del progetto: nessun margine, ma nessuna specifica cade.
         .scrollDismissesKeyboard(.interactively)
+        // A467 (par. 2.4 b, c; CD012 C6, punto 2) — la sfumatura in fondo alla lista: alta 40, larga quanto la lista,
+        // dal trasparente al fondo dello schermo (`screenBackground`). Sta sopra la lista, che finisce sopra il
+        // metronomo tondo (`MetroFAB`, fuori da questa vista che scorre): non lo copre. Solo quando la lista continua
+        // sotto (`ListContinuesBelow`, Models); in fondo, in cima a una lista corta, o senza misura: niente. Non prende i
+        // tocchi, VoiceOver non la legge. Il fondo del contenuto arriva con `overlayPreferenceValue(_:_:)` (iOS 13.0+,
+        // https://developer.apple.com/documentation/swiftui/view/overlaypreferencevalue(_:_:)); il fondo della parte che
+        // si vede e' quello del `GeometryReader` della sfumatura, che ha la misura della vista che scorre.
+        .overlayPreferenceValue(ShowListContentBottomKey.self) { contentBottom in
+            GeometryReader { geo in
+                if ListContinuesBelow.continuesBelow(contentBottom: Double(contentBottom),
+                                                     viewportBottom: Double(Self.globalFrame(geo).maxY)) {
+                    LinearGradient(colors: [screenBackground.opacity(0), screenBackground],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 40)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    // A467 (par. 2.4 c) — il riquadro di una vista nello spazio dello schermo, lo stesso per la lista e per la parte che
+    // si vede. Da iOS 17 `frame(in:)` con un `CoordinateSpaceProtocol` (iOS 17.0+, non deprecato,
+    // https://developer.apple.com/documentation/swiftui/geometryproxy/frame(in:)) e `GlobalCoordinateSpace` (iOS 17.0+,
+    // https://developer.apple.com/documentation/swiftui/globalcoordinatespace). Su iOS 16, il minimo del progetto
+    // (ios_app/project.yml), la sola strada e' `frame(in:)` con `CoordinateSpace` (iOS 13.0+, segnato deprecato da iOS
+    // 27.3 nella documentazione, https://developer.apple.com/documentation/swiftui/geometryproxy/frame(in:)-4d7dw):
+    // solo nel ramo per iOS 16, dietro `#available`.
+    private static func globalFrame(_ geo: GeometryProxy) -> CGRect {
+        if #available(iOS 17.0, *) {
+            let space: GlobalCoordinateSpace = .global
+            return geo.frame(in: space)
+        } else {
+            return geo.frame(in: CoordinateSpace.global)
+        }
     }
 
     // .showrow (§CSS): radius 15, padding 15/16, bg --qlive-surf, bordo --qlive-bd,
@@ -363,6 +435,17 @@ struct QLiveShowsView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// A467 (17/12/2026; mandato A467, par. 2.4 c) — il fondo del contenuto della lista degli show, nello spazio dello
+// schermo (`QLiveShowsView.globalFrame`). `PreferenceKey` (iOS 13.0+,
+// https://developer.apple.com/documentation/swiftui/preferencekey). Senza misura: −∞, che `ListContinuesBelow` legge
+// come «nessuna sfumatura».
+private struct ShowListContentBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = -.infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
