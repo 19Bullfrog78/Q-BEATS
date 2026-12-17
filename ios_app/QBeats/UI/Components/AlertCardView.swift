@@ -135,8 +135,11 @@ struct AlertCardView: View {
             fill = Color.white.opacity(0.04)
             stroke = QStageTheme.line2
         case .safe:
-            fill = .clear
-            stroke = .clear
+            // A467 (17/12/2026; mandato A467, par. 2.3; CD013 B1) — il tasto sicuro («OK», «Cancel», «Not now») prende il
+            // fondo e il bordo di `.normal`; restano il grassetto e il posto in fondo. ⚠️ CORRETTO A467 — prima:
+            // «fill = .clear», «stroke = .clear» (nessun riquadro).
+            fill = Color.white.opacity(0.04)
+            stroke = QStageTheme.line2
         }
         return Button(action: action) {
             Text(button.title)
