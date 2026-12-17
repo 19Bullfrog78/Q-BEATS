@@ -275,9 +275,9 @@ struct SectionEditorView: View {
                                 .foregroundColor(QStageTheme.text)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(Color.white.opacity(0.04))
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 13 * sf, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 13 * sf, style: .continuous)
                                         .strokeBorder(QStageTheme.line2, lineWidth: 1)
                                 )
                                 .contentShape(Rectangle())
