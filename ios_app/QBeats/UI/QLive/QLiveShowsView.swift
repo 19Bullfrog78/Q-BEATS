@@ -99,9 +99,15 @@ struct QLiveShowsView: View {
                 content
                     // Q20 §4/§6: spostato qui, non più su tutto il `body` — `.keyboard`
                     // è una SafeAreaRegions distinta da `.container` (Apple, doc
-                    // SafeAreaRegions: case separati). Occlude MetroFAB/lista sotto la
-                    // tastiera; NON cancella l'inset della barra sotto (§7 qui sotto),
-                    // che contribuisce alla regione `.container`, non a `.keyboard`.
+                    // SafeAreaRegions: case separati). NON cancella l'inset della barra
+                    // sotto (§7 qui sotto), che contribuisce alla regione `.container`,
+                    // non a `.keyboard`.
+                    // ⚠️ CORRETTO A467 seguito 2 (18/12/2026; seguito 2, 2.1 h) — prima: «Occlude MetroFAB/lista
+                    // sotto la tastiera». Alla prova breve del 18/12 (build #980, iPhone 13, passo 4) con la tastiera
+                    // aperta la linea e il metronomo tondo stavano sopra la barra «Done» e alla lista restava una
+                    // scheda: la barra e' un `safeAreaInset` del `body` (qui sotto) e il contenuto finisce sopra di
+                    // lei; questo modificatore non lo impedisce. La regola nuova: mentre il campo di ricerca ha il
+                    // cursore la linea e il tondo non ci sono e la lista arriva alla barra «Done» (`content`).
                     .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
@@ -283,28 +289,43 @@ struct QLiveShowsView: View {
             } else {
                 showList
             }
-            // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 b; CD015 _2 §3.2; punto 162, Mauro 18/12 09:37) — la linea fra
-            // la zona della lista e la zona del metronomo tondo: 1 punto, `QStageTheme.line2` (bianco .14, la stessa linea
-            // in tutta l'app), da bordo a bordo dello schermo, al fondo della lista (o di «No shows match your search.»).
-            // C'e' sempre quando la lista c'e'; nello stato vuoto Ⓔ (sopra) no. Un disegno: non prende i tocchi
-            // (`allowsHitTesting(_:)`, iOS 13.0+, https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:)),
-            // VoiceOver non la legge (`accessibilityHidden(_:)`, iOS 14.0+,
-            // https://developer.apple.com/documentation/swiftui/view/accessibilityhidden(_:)). `Rectangle` (iOS 13.0+,
-            // https://developer.apple.com/documentation/swiftui/rectangle).
-            Rectangle()
-                .fill(QStageTheme.line2)
-                .frame(maxWidth: .infinity)
-                .frame(height: 1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            // .metrofab (§CSS): margin-top:auto (qui: dopo lo scroll greedy). A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 c;
-            // CD015 _2 §3.3; punto 162, Mauro 18/12 09:37 e 09:49) — 20 fra la linea e il bordo alto del tondo, 16 sotto
-            // la scritta «METRONOME», sopra l'area sicura come prima. Lo stesso posto dello stato vuoto Ⓔ
-            // (UI/QLive/QLiveEmptyStates.swift): il tondo non salta quando la lista si svuota.
-            // ⚠️ CORRETTO A467 seguito 1 — prima: «padding-bottom 30» e `.padding(.bottom, 30)`, 0 fra la lista e il tondo.
-            MetroFAB()
-                .padding(.top, 20)
-                .padding(.bottom, 16)
+            // A467 SEGUITO 2 (18/12/2026; seguito 2, 2.1; CD016 §4; DECISIONI_MAURO_2026-12-18, 1.8 e 8.4) — mentre
+            // il campo di ricerca ha il cursore (`searchFieldFocused`) la linea e il metronomo tondo non ci sono: la
+            // lista (o «No shows match your search.») arriva fino alla barra «Done», il cui filo in alto fa da
+            // confine; la sfumatura resta, con la sua regola, e finisce sulla barra. Tornano, nello stesso posto,
+            // appena il campo perde il cursore: «Done», Return, il tocco fuori dal campo, il trascinamento della
+            // lista. La × svuota il campo e lascia il cursore: restano via. Nessuna animazione loro. Con una tastiera
+            // fisica (iPad) il campo puo' avere il cursore senza la tastiera a schermo: la regola e' la stessa, come
+            // per la barra «Done» (`body`).
+            // ⚠️ CORRETTO A467 seguito 2 — prima: la linea e il tondo sempre, anche col cursore nel campo (sopra la
+            // barra «Done», alla prova breve del 18/12).
+            if !searchFieldFocused {
+                // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 b; CD015 _2 §3.2; punto 162, Mauro 18/12 09:37) — la
+                // linea fra la zona della lista e la zona del metronomo tondo: 1 punto, `QStageTheme.line2` (bianco
+                // .14, la stessa linea in tutta l'app), da bordo a bordo dello schermo, al fondo della lista (o di
+                // «No shows match your search.»). C'e' quando la lista c'e' e il campo di ricerca non ha il cursore;
+                // nello stato vuoto Ⓔ (sopra) no. Un disegno: non prende i tocchi (`allowsHitTesting(_:)`, iOS 13.0+,
+                // https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:)), VoiceOver non la
+                // legge (`accessibilityHidden(_:)`, iOS 14.0+,
+                // https://developer.apple.com/documentation/swiftui/view/accessibilityhidden(_:)). `Rectangle` (iOS
+                // 13.0+, https://developer.apple.com/documentation/swiftui/rectangle).
+                // ⚠️ CORRETTO A467 seguito 2 — prima: «C'e' sempre quando la lista c'e'».
+                Rectangle()
+                    .fill(QStageTheme.line2)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                // .metrofab (§CSS): margin-top:auto (qui: dopo lo scroll greedy). A467 SEGUITO 1 (18/12/2026; seguito
+                // 1, 2.3 c; CD015 _2 §3.3; punto 162, Mauro 18/12 09:37 e 09:49) — 20 fra la linea e il bordo alto
+                // del tondo, 16 sotto la scritta «METRONOME», sopra l'area sicura come prima. Lo stesso posto dello
+                // stato vuoto Ⓔ (UI/QLive/QLiveEmptyStates.swift): il tondo non salta quando la lista si svuota.
+                // ⚠️ CORRETTO A467 seguito 1 — prima: «padding-bottom 30» e `.padding(.bottom, 30)`, 0 fra la lista e
+                // il tondo.
+                MetroFAB()
+                    .padding(.top, 20)
+                    .padding(.bottom, 16)
+            }
         }
     }
 
@@ -460,7 +481,10 @@ struct QLiveShowsView: View {
     }
 
     // 9° punto ShowsListView (default CC, specchiato — flag in testa): show esistenti,
-    // search senza match. Il MetroFAB resta visibile (è l'uscita costante della stanza).
+    // search senza match. Il MetroFAB resta visibile (è l'uscita costante della stanza), salvo mentre il campo di
+    // ricerca ha il cursore (`content`).
+    // ⚠️ CORRETTO A467 seguito 2 (18/12/2026; seguito 2, 2.1 a) — prima: «Il MetroFAB resta visibile (è l'uscita
+    // costante della stanza).»
     private var noMatchHint: some View {
         VStack {
             Spacer()
