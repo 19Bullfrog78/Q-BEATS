@@ -18,7 +18,10 @@ import SwiftUI
 //    (rosso #ff3b30) o al 10% (ambra #f5b820), bordo al 30%, 1,5; titolo Inter ExtraBold 18, −0,3, riga 1,25; messaggio
 //    come prima; i tasti nella loro forma, alti 48, angoli 13, larghi 268 (= 300 − 2 × 16), 8 fra due, 16 ai lati e
 //    sotto: la strada (fondo bianco 4%, bordo bianco 14%, bianco 600), quello che cancella (fondo #ff3b30 al 14%, bordo
-//    al 45%, scritta #ff8a80, 600), quello che si tocca senza leggere (senza fondo e senza bordo, bianco 700, in fondo).
+//    al 45%, scritta #ff8a80, 600), quello che si tocca senza leggere (fondo bianco 4%, bordo bianco 14%, bianco 700, in
+//    fondo; da A467, 2.3).
+//    ⚠️ CORRETTO A467 seguito 1 (18/12/2026; seguito 1, 2.2) — prima: «quello che si tocca senza leggere (senza fondo e
+//    senza bordo, bianco 700, in fondo)».
 //    Non cambiano: testi, icone, ordine e ruoli dei tasti, lo scorrimento, il testo grande, VoiceOver (la scheda
 //    modale, il titolo intestazione).
 //    ⚠️ CORRETTO A464 seguito 2 (16/12/2026; seguito 2, 2.1; CD012 §2, A1, firmato da Mauro il 15/12): qui sopra «del suo

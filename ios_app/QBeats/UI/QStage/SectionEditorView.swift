@@ -250,11 +250,12 @@ struct SectionEditorView: View {
             // battiti) le caselle non si disegnano: mostrerebbero una cosa falsa. Al loro posto la riga ambra «Accents not
             // valid», nella forma di «Count-in not valid» (UI/QStage/SongEditorView.swift: il triangolo e il testo,
             // JetBrains Mono Regular 12 per sf, ambra), e il tasto «Reset accents», nella forma del tasto quieto di
-            // Q-Stage (CD011 §2.3: fondo bianco 4%, bordo bianco 14%, angoli 13, JetBrains Mono Bold 12 per sf, scritta
-            // bianca piena, alto almeno 44). Il tasto scrive gli accenti di una sezione nuova portati a questo metro
-            // (`SectionAdmissibility.resetAccents`, D2), senza conferma; dopo il tocco tornano le caselle. Il salvataggio
-            // e' quello di oggi dell'editor (la sezione e' un legame nella bozza). Col metro fuori dai limiti resta la
-            // riga di prima (D1).
+            // Q-Stage (CD011 §2.3: fondo bianco 4%, bordo bianco 14%, angoli 13 per sf (da A467, 2.2), JetBrains Mono
+            // Bold 12 per sf, scritta bianca piena, alto almeno 44). Il tasto scrive gli accenti di una sezione nuova portati
+            // a questo metro (`SectionAdmissibility.resetAccents`, D2), senza conferma; dopo il tocco tornano le caselle. Il
+            // salvataggio e' quello di oggi dell'editor (la sezione e' un legame nella bozza). Col metro fuori dai limiti
+            // resta la riga di prima (D1).
+            // ⚠️ CORRETTO A467 seguito 1 (18/12/2026; seguito 1, 2.2) — prima: «angoli 13».
             switch SectionEditorSteps.accentArea(beatsPerBar: section.beatsPerBar) {
             case .cells:
                 if SectionAdmissibility.isAdmissibleAccents(section.accentPattern, beatsPerBar: section.beatsPerBar) {
