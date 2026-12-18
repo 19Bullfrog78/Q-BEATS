@@ -169,10 +169,16 @@ struct QLiveShowsView: View {
         .padding(.bottom, 12)
     }
 
-    // A467 (par. 2.4 a) — il totale di tutti gli show, anche con la ricerca attiva; nil con la libreria non caricata (la
-    // riga non c'e'). La stessa regola e lo stesso testo di Q-Stage › Shows (Models/CatalogTotalText.swift).
+    // A467 (par. 2.4 a) — la riga sotto «Shows»; nil con la libreria non caricata (la riga non c'e'). La stessa
+    // regola e lo stesso testo di Q-Stage › Shows (Models/CatalogTotalText.swift).
+    // A467 SEGUITO 2 (18/12/2026; seguito 2, 2.2; CD016 §2 e §3; punto 163, Mauro 18/12 16:26) — col campo di ricerca
+    // vuoto il totale («18 shows»); con del testo nel campo i trovati sul totale («5 of 18 shows»). I trovati sono le
+    // schede a schermo: `visibleShows`, la stessa lista filtrata che la vista mostra.
+    // ⚠️ CORRETTO A467 seguito 2 — prima: «il totale di tutti gli show, anche con la ricerca attiva» e
+    // «CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)».
     private var showCountLabel: String? {
-        CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)
+        CatalogTotalText.shows(store.setlists.count, found: visibleShows.count, searchText: searchText,
+                               libraryNotLoaded: store.isLibraryNotLoaded)
     }
 
     // .ro (§CSS): lucchetto 11×11 + «Read-only» JetBrains Mono 9.5/700, ls 1, UPPERCASE,
