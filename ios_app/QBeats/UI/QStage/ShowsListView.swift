@@ -60,9 +60,9 @@ struct ShowsListView: View {
 
     // Lista visibile = filtrata (search locale) POI ordinata (stato condiviso nello store).
     private var visibleShows: [Setlist] {
-        let filtered = searchText.isEmpty
-            ? store.setlists
-            : store.setlists.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.1) — il nome che si legge sulla scheda (`ShowSearch`, Models).
+        // ⚠️ CORRETTO A467 seguito 1 — prima: «$0.name.localizedCaseInsensitiveContains(searchText)».
+        let filtered = ShowSearch.filter(store.setlists, searchText: searchText)
         return store.sortedSetlists(filtered)
     }
 

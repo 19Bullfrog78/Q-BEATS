@@ -61,10 +61,11 @@ struct QLiveShowsView: View {
     @FocusState private var searchFieldFocused: Bool
 
     // Lista visibile = filtrata (search locale) POI ordinata (ordine condiviso, sola lettura).
+    // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.1) — la ricerca cerca il nome che si legge sulla scheda (`ShowSearch`,
+    // Models), lo stesso di Q-Stage › Shows: uno show senza nome si trova con «untitle».
+    // ⚠️ CORRETTO A467 seguito 1 — prima: «$0.name.localizedCaseInsensitiveContains(searchText)», solo il nome salvato.
     private var visibleShows: [Setlist] {
-        let filtered = searchText.isEmpty
-            ? store.setlists
-            : store.setlists.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        let filtered = ShowSearch.filter(store.setlists, searchText: searchText)
         return store.sortedSetlists(filtered)
     }
 
@@ -276,9 +277,28 @@ struct QLiveShowsView: View {
             } else {
                 showList
             }
-            // .metrofab (§CSS): margin-top:auto (qui: dopo lo scroll greedy), padding-bottom 30.
+            // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 b; CD015 _2 §3.2; punto 162, Mauro 18/12 09:37) — la linea fra
+            // la zona della lista e la zona del metronomo tondo: 1 punto, `QStageTheme.line2` (bianco .14, la stessa linea
+            // in tutta l'app), da bordo a bordo dello schermo, al fondo della lista (o di «No shows match your search.»).
+            // C'e' sempre quando la lista c'e'; nello stato vuoto Ⓔ (sopra) no. Un disegno: non prende i tocchi
+            // (`allowsHitTesting(_:)`, iOS 13.0+, https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:)),
+            // VoiceOver non la legge (`accessibilityHidden(_:)`, iOS 14.0+,
+            // https://developer.apple.com/documentation/swiftui/view/accessibilityhidden(_:)). `Rectangle` (iOS 13.0+,
+            // https://developer.apple.com/documentation/swiftui/rectangle).
+            Rectangle()
+                .fill(QStageTheme.line2)
+                .frame(maxWidth: .infinity)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            // .metrofab (§CSS): margin-top:auto (qui: dopo lo scroll greedy). A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 c;
+            // CD015 _2 §3.3; punto 162, Mauro 18/12 09:37 e 09:49) — 20 fra la linea e il bordo alto del tondo, 16 sotto
+            // la scritta «METRONOME», sopra l'area sicura come prima. Lo stesso posto dello stato vuoto Ⓔ
+            // (UI/QLive/QLiveEmptyStates.swift): il tondo non salta quando la lista si svuota.
+            // ⚠️ CORRETTO A467 seguito 1 — prima: «padding-bottom 30» e `.padding(.bottom, 30)`, 0 fra la lista e il tondo.
             MetroFAB()
-                .padding(.bottom, 30)
+                .padding(.top, 20)
+                .padding(.bottom, 16)
         }
     }
 
@@ -308,20 +328,31 @@ struct QLiveShowsView: View {
         // (Apple Developer Documentation, scrolldismisseskeyboard(_:).json → introduced 16.0),
         // combacia col minimo del progetto: nessun margine, ma nessuna specifica cade.
         .scrollDismissesKeyboard(.interactively)
-        // A467 (par. 2.4 b, c; CD012 C6, punto 2) — la sfumatura in fondo alla lista: alta 40, larga quanto la lista,
-        // dal trasparente al fondo dello schermo (`screenBackground`). Sta sopra la lista, che finisce sopra il
-        // metronomo tondo (`MetroFAB`, fuori da questa vista che scorre): non lo copre. Solo quando la lista continua
+        // A467 (par. 2.4 b, c; CD012 C6, punto 2) — la sfumatura in fondo alla lista: larga quanto la lista,
+        // dal trasparente al fondo dello schermo (`screenBackground`). Sta sopra la lista, che finisce sopra la linea e il
+        // metronomo tondo (`MetroFAB`, fuori da questa vista che scorre): non li copre. Solo quando la lista continua
         // sotto (`ListContinuesBelow`, Models); in fondo, in cima a una lista corta, o senza misura: niente. Non prende i
         // tocchi, VoiceOver non la legge. Il fondo del contenuto arriva con `overlayPreferenceValue(_:_:)` (iOS 13.0+,
         // https://developer.apple.com/documentation/swiftui/view/overlaypreferencevalue(_:_:)); il fondo della parte che
         // si vede e' quello del `GeometryReader` della sfumatura, che ha la misura della vista che scorre.
+        // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 a; CD015 _2 §3.1) — alta il minore fra 80 e quanto manca alla fine
+        // della lista (`ListContinuesBelow.fadeHeight`): si accorcia con quello che manca, fino a sparire. Il colore in
+        // tre punti: `screenBackground` a 0 in cima, a .7 a meta' altezza, pieno in fondo; fra i punti, lineare
+        // (`Gradient(stops:)`, iOS 13.0+, https://developer.apple.com/documentation/swiftui/gradient/init(stops:);
+        // `LinearGradient(gradient:startPoint:endPoint:)`, iOS 13.0+,
+        // https://developer.apple.com/documentation/swiftui/lineargradient/init(gradient:startpoint:endpoint:)).
+        // ⚠️ CORRETTO A467 seguito 1 — prima: «alta 40», due colori (`screenBackground` da 0 a pieno), `.frame(height: 40)`.
         .overlayPreferenceValue(ShowListContentBottomKey.self) { contentBottom in
             GeometryReader { geo in
-                if ListContinuesBelow.continuesBelow(contentBottom: Double(contentBottom),
-                                                     viewportBottom: Double(Self.globalFrame(geo).maxY)) {
-                    LinearGradient(colors: [screenBackground.opacity(0), screenBackground],
+                if let fadeHeight = ListContinuesBelow.fadeHeight(contentBottom: Double(contentBottom),
+                                                                  viewportBottom: Double(Self.globalFrame(geo).maxY)) {
+                    LinearGradient(gradient: Gradient(stops: [
+                                       .init(color: screenBackground.opacity(0), location: 0),
+                                       .init(color: screenBackground.opacity(0.7), location: 0.5),
+                                       .init(color: screenBackground, location: 1)
+                                   ]),
                                    startPoint: .top, endPoint: .bottom)
-                        .frame(height: 40)
+                        .frame(height: CGFloat(fadeHeight))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
             }

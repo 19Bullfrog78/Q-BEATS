@@ -137,10 +137,12 @@ private struct GoToQStageCTA: View {
 // Empty-state della lista Shows quando non esiste alcuno show. CTA inerte + MetroFAB
 // (riuso S2F, `UI/QLive/MetroFAB.swift`) come uscita al metronomo-libero.
 // Cablaggio (onGoToQStage / onMetroTap) = S6, qui restano no-op di default.
-// ⚠️ Il pinning "empty centrato sopra, MetroFAB in fondo con 30pt di margine" (§CSS
-// .metrofab `margin-top:auto; padding:0 0 30px`) FUNZIONA solo se il container che ospiterà questa
+// ⚠️ Il pinning "empty centrato sopra, MetroFAB in fondo con 16pt di margine" (§CSS
+// .metrofab `margin-top:auto`; il margine sotto da CD015 _2 §3.3, vedi `body`) FUNZIONA solo se il container che ospiterà questa
 // view ha un'altezza esplicita/espansa (`.frame(maxHeight:.infinity)`), non deducibile
 // da qui: è un vincolo per l'integrazione futura (routing = fuori scope in questo atomo).
+// ⚠️ CORRETTO A467 seguito 1 (18/12/2026; seguito 1, 2.3 c, h) — prima: «MetroFAB in fondo con 30pt di margine» e
+// «padding:0 0 30px».
 // A464 (15/12/2026; mandato A464, par. 2.1, 6.2; seguito 1, 1.3) — con la libreria non caricata lo schermo dice il vero
 // (CD006 _3, 6.2; il foglio, C1): il triangolo ambra al posto dell'icona dello show, «Library not loaded» e «Fix it in
 // Q-Stage. Or just start the metronome below.»; il tasto «Go to Q-Stage» e il metronomo restano uguali. Il segno lo legge
@@ -182,8 +184,14 @@ struct NoShowsToPlayEmptyState: View {
             }
             }
 
+            // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 c; CD015 _2 §3.3; verifica del referee su CD015 _2, R3) — il
+            // frame Ⓔ viene dal freeze di CD «QLive Nav» (testa di questo file): il cambio lo porta CD stesso, CD015 _2
+            // §3.3, su una decisione di Mauro (punto 162, 18/12/2026 09:37). Il metronomo scende a 16 sotto la scritta
+            // «METRONOME», come in Q-Live › Shows con la lista (UI/QLive/QLiveShowsView.swift): il tondo sta nello stesso
+            // posto in tutta la stanza. Qui niente linea: la lista non c'e'.
+            // ⚠️ CORRETTO A467 seguito 1 — prima: «.padding(.bottom, 30)».
             MetroFAB(onTap: onMetroTap)
-                .padding(.bottom, 30)
+                .padding(.bottom, 16)
         }
     }
 }
