@@ -410,12 +410,24 @@ struct QLiveShowsView: View {
 
     // MARK: - Search row (.searchrow / .search §CSS) — SENZA .sortbtn (Q15); omessa nell'empty
 
+    // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.1 c e 2.4) — IL CAMPO AL PRIMO TOCCO. Un tocco dovunque nel riquadro
+    // (i 40 punti di altezza, la lente compresa) mette il cursore nel campo: dietro il contenuto c'e' un bersaglio
+    // grande quanto il riquadro (`searchBoxTapTarget`). La lente, la scritta «Search shows» e il bordo sono disegni e
+    // non fermano i tocchi (`allowsHitTesting(_:)`, iOS 13.0+,
+    // https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:)). Il `TextField` e la × restano
+    // davanti al bersaglio e ricevono i loro tocchi come prima: nessun gesto nuovo sta sopra o intorno a loro. La ×
+    // svuota il campo e non tocca il cursore (Q20 §5), come prima.
+    // ⚠️ CORRETTO A467 seguito 7 — prima: il cursore lo metteva solo un tocco sul `TextField`, che e' alto quanto la
+    // sua riga di testo (circa 16 punti dei 40 del riquadro) e comincia dopo la lente; sopra, sotto, sulla lente e
+    // sui margini il tocco cadeva sul fondo del riquadro e non succedeva niente («pur toccandolo non sempre si
+    // attiva», Mauro, 19/12 21:19). Era cosi' da master.
     private var searchRow: some View {
         HStack(spacing: 9) {
             SearchIconShape()
                 .stroke(QStageTheme.text3,
                         style: StrokeStyle(lineWidth: 1.8 * 15 / 24, lineCap: .round, lineJoin: .round))
                 .frame(width: 15, height: 15)
+                .allowsHitTesting(false)   // seguito 7, 2.4: un disegno, il tocco passa al riquadro
             // Placeholder colorato --text3 (SwiftUI non stila il placeholder nativo): ZStack esplicito.
             ZStack(alignment: .leading) {
                 if searchText.isEmpty {
@@ -423,6 +435,7 @@ struct QLiveShowsView: View {
                         .font(.jbMono(.regular, size: 12))
                         .tracking(0.3)
                         .foregroundColor(QStageTheme.text3)
+                        .allowsHitTesting(false)   // seguito 7, 2.4: un disegno, il tocco passa al campo o al riquadro
                 }
                 TextField("", text: $searchText)
                     .font(.jbMono(.regular, size: 12))
@@ -447,15 +460,55 @@ struct QLiveShowsView: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: 40)
+        // Seguito 7, 2.4 — il bersaglio del tocco: dietro il contenuto del riquadro, davanti al suo fondo
+        // (`background(alignment:content:)`, iOS 15.0+,
+        // https://developer.apple.com/documentation/swiftui/view/background(alignment:content:)).
+        .background { searchBoxTapTarget }
         // .qlive .search (§CSS): bg --qlive-surf, bordo --qlive-bd.
         .background(QLiveTheme.surf, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(QLiveTheme.bd, lineWidth: 1)
+                .allowsHitTesting(false)   // seguito 7, 2.4: un disegno, il tocco sul bordo passa al riquadro
         )
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 12)
+    }
+
+    // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.4 e 2.5) — il bersaglio del tocco del campo di ricerca: trasparente,
+    // grande quanto il riquadro (`searchRow`). Al tocco mette il cursore nel campo: «Setting the property's value
+    // programmatically has the reverse effect, causing focus to move to the view associated with the updated value»
+    // (`FocusState`, iOS 15.0+, https://developer.apple.com/documentation/swiftui/focusstate). Una vista trasparente
+    // prende i tocchi su tutta la sua misura con `contentShape(_:eoFill:)` («Defines the content shape for hit
+    // testing», iOS 13.0+, https://developer.apple.com/documentation/swiftui/view/contentshape(_:eofill:));
+    // `onTapGesture(count:perform:)`, iOS 13.0+,
+    // https://developer.apple.com/documentation/swiftui/view/ontapgesture(count:perform:). VoiceOver non lo legge: il
+    // campo resta l'unica voce.
+    // Nel registro tre righe, per la prova breve: dove sta il riquadro nello spazio dello schermo, ogni volta che
+    // cambia (la parte alta ferma, 2.2: un valore solo per tutta la prova, con la tastiera e senza); il tocco arrivato
+    // al riquadro fuori dal `TextField`; il cursore che entra nel campo o ne esce. `task(id:)`: `keyboardSpaceLog`.
+    private var searchBoxTapTarget: some View {
+        GeometryReader { geo in
+            let frame = Self.globalFrame(geo)
+            let top = (Double(frame.minY) * 10).rounded() / 10
+            let bottom = (Double(frame.maxY) * 10).rounded() / 10
+            let focused = searchFieldFocused
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    os_log("[Q-BEATS][A467-S7] campo tocco-riquadro", log: .default, type: .default)
+                    searchFieldFocused = true
+                }
+                .task(id: "\(top) \(bottom)") {
+                    os_log("[Q-BEATS][A467-S7] campo alto:%.1f basso:%.1f", log: .default, type: .default, top, bottom)
+                }
+                .task(id: focused) {
+                    os_log("[Q-BEATS][A467-S7] campo cursore:%{public}@", log: .default, type: .default,
+                           focused ? "si" : "no")
+                }
+        }
+        .accessibilityHidden(true)
     }
 
     // .xclear (§CSS Q20): cerchio 20×20, bg white .22, icona 9×9 colore --qlive-bg (#0e0e10).
