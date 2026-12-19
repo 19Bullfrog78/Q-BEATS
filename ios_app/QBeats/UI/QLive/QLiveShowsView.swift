@@ -117,10 +117,27 @@ struct QLiveShowsView: View {
     // schermata l'altezza piena solo senza cursore («height: outer.size.height + (searchFieldFocused ? 0 :
     // keyboard.covered)»); col cursore la schermata finiva sulla tastiera, ed era quel passo a muovere la lista.
     // `keyboardExtent` non c'e' piu'.
+    // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.1 a e 2.2) — LA PARTE ALTA FERMA. La schermata sta dentro un
+    // `GeometryReader`, che qui non misura niente: serve perche' a chi lo contiene risponde sempre «la misura che mi
+    // dai» («This view returns a flexible preferred size to its parent layout», iOS 13.0+,
+    // https://developer.apple.com/documentation/swiftui/geometryreader). `ignoresSafeArea(_:edges:)` allarga il posto
+    // della vista verso la tastiera, ma la misura che la vista dichiara al contenitore viene chiesta con lo spazio
+    // senza la zona della tastiera (iPhone 13: 516 − 47 = 469). La schermata, da sola, in ricerca ha un'altezza minima
+    // (la parte alta, 187,4, piu' lo spazio vuoto in fondo alla lista, 340: 527,4; con «No shows match your search.»
+    // 559,4): piu' di 469. Il contenitore centrava quello che avanzava, meta' sopra e meta' sotto, e tutta la parte
+    // alta saliva di 29,2 punti (45,2 con la scritta), per riscendere alla chiusura (prova della #988, 19/12 20:57;
+    // nel registro «spazio-swiftui fondo:545.2» e «561.2» con la tastiera a 516.0). Sull'iPad il minimo stava sopra la
+    // tastiera e non succedeva. Il `GeometryReader` non ha un minimo: viene posato in cima al posto che c'e', da li'
+    // si allarga fino in fondo, e dentro la schermata ha sempre la stessa altezza, con la tastiera e senza. Il suo
+    // contenuto parte dall'angolo in alto a sinistra e riceve tutta la misura: lo riempie il fondo di `screen`.
+    // ⚠️ CORRETTO A467 seguito 7 — prima: «screen.ignoresSafeArea(.keyboard, edges: .bottom)», il modificatore
+    // direttamente sulla schermata (seguito 6): il fondo della schermata non dipendeva piu' dalla tastiera, la cima si'.
     var body: some View {
-        screen
-            .ignoresSafeArea(.keyboard, edges: .bottom)
-            .background { keyboardSpaceLog }
+        GeometryReader { _ in
+            screen
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .background { keyboardSpaceLog }
     }
 
     // A467 SEGUITO 6 (seguito 6, 2.2 e 2.3; CD017 §3 e §4) — quello che sta attaccato alla tastiera: la barra «Done»,
@@ -161,6 +178,10 @@ struct QLiveShowsView: View {
     // mentre il dito la tira giu' (iPhone con iOS 27.2: si', registro della #985; iPad della prova: no, video del 19/12).
     // `task(id:)` (iOS 15.0+, https://developer.apple.com/documentation/swiftui/view/task(id:name:priority:file:line:_:)):
     // «a task to perform before this view appears or when a specified value changes». Non disegna niente.
+    // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.5) — e' anche la riga che prova la parte alta ferma: il valore e' il
+    // fondo del posto che la schermata dichiara al contenitore. A tastiera aperta deve essere il bordo alto della
+    // tastiera (iPhone 13: 516.0; iPad della prova: 760.0). Alla #988 sull'iPhone era 545.2: i 29,2 punti in piu'
+    // erano la meta' di quello che non ci stava, e l'altra meta' era la salita della parte alta (`body`).
     private var keyboardSpaceLog: some View {
         GeometryReader { geo in
             let bottom = Double(Self.globalFrame(geo).maxY)
