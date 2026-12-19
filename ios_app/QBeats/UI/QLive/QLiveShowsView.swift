@@ -84,11 +84,13 @@ struct QLiveShowsView: View {
                 .onTapGesture { searchFieldFocused = false }
 
             VStack(spacing: 0) {
+                // ⚠️ CORRETTO A467 seguito 3 (19/12/2026; seguito 3, 2.3) — prima: «onHome: onExit» e «onSwitch:
+                // onSwitchToStage»: con la tastiera aperta la schermata di arrivo compariva schiacciata (`leave`).
                 RoomSwitchBar(
                     active: .qLive,
-                    onHome: onExit,
+                    onHome: { leave(to: "home", onExit) },
                     variant: .full,
-                    onSwitch: onSwitchToStage
+                    onSwitch: { leave(to: "q-stage", onSwitchToStage) }
                 )
 
                 scrhead
@@ -140,6 +142,32 @@ struct QLiveShowsView: View {
                 keyboardDoneBar
             }
         }
+        // Seguito 3, 2.3 — nel registro, il momento in cui la tastiera comincia a chiudersi: all'uscita deve stare fra le
+        // due righe di `leave`.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            os_log("[Q-BEATS][A467-S3] tastiera in chiusura", log: .default, type: .default)
+        }
+    }
+
+    // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.3) — le tre uscite (la casetta, la pillola Q-STAGE, il tocco su uno show)
+    // con la tastiera aperta: prima si chiude la tastiera, poi, nello stesso tocco e senza attese, cambia la schermata.
+    // Se la schermata cambiasse per prima, quella di arrivo nascerebbe con lo spazio della tastiera ancora occupato,
+    // schiacciata. Si passa da UIKit perche' agisce subito: `sendAction(_:to:from:for:)` senza destinatario va al primo
+    // responder (iOS 2.0+, https://developer.apple.com/documentation/uikit/uiapplication/sendaction(_:to:from:for:)),
+    // cioe' il campo di ricerca, e `resignFirstResponder()` (iOS 2.0+,
+    // https://developer.apple.com/documentation/uikit/uiresponder/resignfirstresponder()) gli toglie il cursore;
+    // `searchFieldFocused = false` varrebbe solo al disegno dopo, quando il campo non c'e' gia' piu'. Senza cursore nel
+    // campo: solo il passaggio, come prima.
+    @MainActor
+    private func leave(to destination: String, _ go: () -> Void) {
+        if searchFieldFocused {
+            os_log("[Q-BEATS][A467-S3] uscita verso:%{public}@ - chiudo la tastiera", log: .default, type: .default,
+                   destination)
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            os_log("[Q-BEATS][A467-S3] uscita verso:%{public}@ - cambio schermata", log: .default, type: .default,
+                   destination)
+        }
+        go()
     }
 
     // Q20 §1: gesto canonico — «Done» su barra propria pinnata sopra la tastiera,
@@ -509,7 +537,8 @@ struct QLiveShowsView: View {
                 .strokeBorder(Color.white.opacity(0.04), lineWidth: 1)
                 .mask(VStack(spacing: 0) { Rectangle().frame(height: 2); Spacer(minLength: 0) })
         )
-        .onTapGesture { onSelectShow(show) }
+        // ⚠️ CORRETTO A467 seguito 3 (19/12/2026; seguito 3, 2.3) — prima: «onSelectShow(show)».
+        .onTapGesture { leave(to: "dettaglio") { onSelectShow(show) } }
     }
 
     // .mt (§CSS): «N songs» + « · M min» SOLO se la durata stimata dà minuti > 0
