@@ -75,7 +75,43 @@ struct QLiveShowsView: View {
     // ⚠️ CORRETTO A467 — prima: «Color(hex: "#0e0e10")» scritto nel `body`.
     private let screenBackground = Color(hex: "#0e0e10")
 
+    // A467 SEGUITO 4 (19/12/2026; seguito 4, 2.2) — fuori da tutto, la misura della tastiera (`keyboardExtent`): il
+    // `GeometryReader` (iOS 13.0+, https://developer.apple.com/documentation/swiftui/geometryreader) finisce dove comincia
+    // la tastiera, perche' SwiftUI dispone le viste fuori dall'area sicura, tastiera compresa
+    // (https://developer.apple.com/documentation/swiftui/view/ignoressafearea(_:edges:)).
+    // Col cursore nel campo la schermata finisce li', come prima: la barra «Done» sta sulla tastiera. Senza cursore la
+    // schermata e' alta come se la tastiera non ci fosse, anche mentre sta ancora scendendo: la linea e il tondo sono
+    // subito al loro posto, e della tastiera tiene conto solo la lista (`ListAboveKeyboard`). Prima, per un momento,
+    // linea e tondo prendevano posto sopra la tastiera ancora alta e la lista partiva da li', piu' in alto della loro
+    // altezza (iPhone 13: 393,7 invece di 516): poi faceva la stessa corsa della tastiera, ma 122 punti indietro
+    // (fotogrammi del 19/12, build #984).
     var body: some View {
+        GeometryReader { outer in
+            let keyboard = Self.keyboardExtent(outer)
+            screen(keyboardTop: keyboard.top)
+                .frame(width: outer.size.width,
+                       height: outer.size.height + (searchFieldFocused ? 0 : keyboard.covered),
+                       alignment: .top)
+        }
+    }
+
+    // A467 SEGUITO 4 (seguito 4, 2.2) — la tastiera vista da SwiftUI: `top`, il suo bordo alto nello spazio dello schermo
+    // (il fondo dello schermo quando non c'e'); `covered`, quanto copre sopra l'area sicura del telefono (0 quando non
+    // c'e'). `safeAreaInsets` di SwiftUI (iOS 13.0+,
+    // https://developer.apple.com/documentation/swiftui/geometryproxy/safeareainsets) comprende la tastiera; quella della
+    // finestra (`UIView.safeAreaInsets`, iOS 11.0+, https://developer.apple.com/documentation/uikit/uiview/safeareainsets;
+    // `UIWindowScene.keyWindow`, iOS 15.0+, https://developer.apple.com/documentation/uikit/uiwindowscene/keywindow) no: la
+    // differenza e' la tastiera. Senza finestra: come se la tastiera non ci fosse.
+    @MainActor
+    private static func keyboardExtent(_ outer: GeometryProxy) -> (top: CGFloat, covered: CGFloat) {
+        let safeBottom = globalFrame(outer).maxY
+        let inset = outer.safeAreaInsets.bottom
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let covered = max(0, inset - (window?.safeAreaInsets.bottom ?? inset))
+        return (top: covered > 0.5 ? safeBottom : safeBottom + inset, covered: covered)
+    }
+
+    private func screen(keyboardTop: CGFloat) -> some View {
         ZStack {
             // --qlive-bg #0e0e10: resta inline nelle viste Q-Live (QLiveKit, nota di testa).
             screenBackground
@@ -107,8 +143,13 @@ struct QLiveShowsView: View {
                 // posto finale, sopra la linea. Prima la lista, che non tocca il fondo, finiva per un momento dove la
                 // linea sarebbe stata sopra la tastiera, e la sfumatura scendeva da li' (fotogrammi del 19/12).
                 // ⚠️ CORRETTO A467 seguito 3 — prima: «content» senza il `VStack`.
+                // ⚠️ CORRETTO A467 seguito 4 (19/12/2026; seguito 4, 2.1) — prima: «la lista prende subito il suo posto
+                // finale, sopra la linea», smentito dal video delle 12:53 (build #984): alla chiusura la lista partiva
+                // ancora da 393,7, come senza il blocco. A giudicare dai fotogrammi, qui dentro, sotto il
+                // `safeAreaInset` della barra, il modificatore non ha effetto ne' con la barra ne' senza. Il posto
+                // finale lo da' ora l'altezza della schermata (`body`); il blocco resta, il modificatore no.
                 VStack(spacing: 0) {
-                    content
+                    content(keyboardTop: keyboardTop)
                 }
                     // Q20 §4/§6: spostato qui, non più su tutto il `body` — `.keyboard`
                     // è una SafeAreaRegions distinta da `.container` (Apple, doc
@@ -124,7 +165,8 @@ struct QLiveShowsView: View {
                     // ⚠️ CORRETTO A467 seguito 3 (19/12/2026; seguito 3, 2.2) — prima non era detto: con la barra
                     // presente il modificatore non cambia niente; conta quando la barra non c'e' piu' e la tastiera
                     // sta ancora scendendo (il blocco qui sopra).
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    // ⚠️ CORRETTO A467 seguito 4 (19/12/2026; seguito 4, 2.2) — prima:
+                    // «.ignoresSafeArea(.keyboard, edges: .bottom)»: tolto, non contava nemmeno li' (qui sopra).
             }
         }
         // Q20 §1: barra propria — non più `ToolbarItemGroup(.keyboard)`, scartato dal
@@ -147,6 +189,31 @@ struct QLiveShowsView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             os_log("[Q-BEATS][A467-S3] tastiera in chiusura", log: .default, type: .default)
         }
+        // A467 SEGUITO 4 (19/12/2026; seguito 4, 2.3) — nel registro, il movimento della tastiera come lo annuncia iOS.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            Self.logKeyboard("apre", note)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { note in
+            Self.logKeyboard("chiude", note)
+        }
+    }
+
+    // A467 SEGUITO 4 (seguito 4, 2.3) — durata, curva e bordo alto della tastiera prima e dopo il movimento, dall'avviso
+    // di iOS (`keyboardAnimationDurationUserInfoKey` e `keyboardAnimationCurveUserInfoKey`, iOS 3.0+,
+    // https://developer.apple.com/documentation/uikit/uiresponder/keyboardanimationdurationuserinfokey e
+    // https://developer.apple.com/documentation/uikit/uiresponder/keyboardanimationcurveuserinfokey;
+    // `keyboardFrameBeginUserInfoKey` e `keyboardFrameEndUserInfoKey`, iOS 3.2+,
+    // https://developer.apple.com/documentation/uikit/uiresponder/keyboardframebeginuserinfokey e
+    // https://developer.apple.com/documentation/uikit/uiresponder/keyboardframeenduserinfokey). −1: il dato manca. Solo
+    // registro: nessuna misura della schermata viene da qui.
+    private static func logKeyboard(_ movement: String, _ note: Notification) {
+        let info = note.userInfo ?? [:]
+        let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? -1
+        let curve = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? -1
+        let begin = (info[UIResponder.keyboardFrameBeginUserInfoKey] as? NSValue)?.cgRectValue.minY ?? -1
+        let end = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue.minY ?? -1
+        os_log("[Q-BEATS][A467-S4] tastiera %{public}@ durata:%.3f curva:%ld da:%.1f a:%.1f", log: .default, type: .default,
+               movement, duration, curve, Double(begin), Double(end))
     }
 
     // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.3) — le tre uscite (la casetta, la pillola Q-STAGE, il tocco su uno show)
@@ -339,16 +406,23 @@ struct QLiveShowsView: View {
     // MARK: - Corpo (lista / empty Ⓔ / no-match) + MetroFAB in coda (.metrofab margin-top:auto)
 
     @ViewBuilder
-    private var content: some View {
+    private func content(keyboardTop: CGFloat) -> some View {
         if store.setlists.isEmpty {
             // Frame Ⓔ (FROZEN): include già CTA «Go to Q-Stage» + MetroFAB in coda (S2).
             // EmptyStateLayout si espande da sé (maxHeight .infinity) → MetroFAB resta in fondo.
             NoShowsToPlayEmptyState(onGoToQStage: onSwitchToStage)
         } else {
-            if visibleShows.isEmpty {
-                noMatchHint
-            } else {
-                showList
+            // A467 SEGUITO 4 (19/12/2026; seguito 4, 2.2) — la lista (o «No shows match your search.») finisce sul primo
+            // bordo che incontra: il fondo del suo posto (la barra «Done», o la linea) o la tastiera che scende.
+            // ⚠️ CORRETTO A467 seguito 4 — prima: lista e scritta senza `ListAboveKeyboard`.
+            GeometryReader { place in
+                ListAboveKeyboard(top: Self.globalFrame(place).minY, keyboardTop: keyboardTop) {
+                    if visibleShows.isEmpty {
+                        noMatchHint
+                    } else {
+                        showList
+                    }
+                }
             }
             // A467 SEGUITO 2 (18/12/2026; seguito 2, 2.1; CD016 §4; DECISIONI_MAURO_2026-12-18, 1.8 e 8.4) — mentre
             // il campo di ricerca ha il cursore (`searchFieldFocused`) la linea e il metronomo tondo non ci sono: la
@@ -595,6 +669,39 @@ private struct ShowListContentBottomKey: PreferenceKey {
     static let defaultValue: CGFloat = -.infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+// A467 SEGUITO 4 (19/12/2026; seguito 4, 2.2) — la lista alta fino al primo bordo che incontra: il fondo del suo posto o
+// il bordo alto della tastiera. `Layout` (iOS 16.0+, https://developer.apple.com/documentation/swiftui/layout) e'
+// `Animatable`: quando la tastiera si muove SwiftUI da' a `keyboardTop`, a ogni fotogramma, il valore di quel momento («writes
+// it back on each animation frame with an interpolated value»,
+// https://developer.apple.com/documentation/swiftui/animatable/animatabledata-6nydg), col movimento che SwiftUI da' gia' a
+// quello che segue la tastiera: qui nessun tempo e nessuna curva. Il minore fra i due bordi si fa a ogni fotogramma: se si
+// animasse l'altezza da quella di partenza a quella finale, la lista resterebbe indietro, perche' la tastiera fa piu' strada.
+// Le due misure sono nello spazio dello schermo: `top` e' il bordo alto della lista.
+private struct ListAboveKeyboard: Layout {
+    let top: CGFloat
+    var keyboardTop: CGFloat
+
+    var animatableData: CGFloat {
+        get { keyboardTop }
+        set { keyboardTop = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let height = max(0, min(bounds.height, keyboardTop - top))
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
+        }
+        // Seguito 4, 2.3 — una riga ogni volta che la lista prende posto, quindi a ogni fotogramma mentre la tastiera si
+        // muove: il fondo della lista, il bordo alto della tastiera e il fondo del posto della lista (barra o linea).
+        os_log("[Q-BEATS][A467-S4] lista fondo:%.1f tastiera:%.1f posto:%.1f", log: .default, type: .default,
+               Double(top + height), Double(keyboardTop), Double(top + bounds.height))
     }
 }
 
