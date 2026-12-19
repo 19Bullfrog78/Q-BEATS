@@ -119,10 +119,6 @@ struct QLiveShowsView: View {
     // `keyboardExtent` non c'e' piu'.
     var body: some View {
         screen
-            // Il fondo del contenuto della lista (`showList`) sale fin qui: lo usa la sfumatura sulla barra «Done».
-            .overlayPreferenceValue(ShowListContentBottomKey.self) { contentBottom in
-                keyboardCover(listContentBottom: contentBottom)
-            }
             .ignoresSafeArea(.keyboard, edges: .bottom)
             .background { keyboardSpaceLog }
     }
@@ -130,9 +126,10 @@ struct QLiveShowsView: View {
     // A467 SEGUITO 6 (seguito 6, 2.2 e 2.3; CD017 §3 e §4) — quello che sta attaccato alla tastiera: la barra «Done»,
     // sopra di lei la sfumatura della lista (alta quanto dice `ListContinuesBelow`, come prima), sotto il fondo dello
     // schermo. Lo tiene sulla tastiera UIKit (`QLiveKeyboardCover`): in apertura, mentre il dito la tira giu', iPhone e
-    // iPad. Si vede solo in ricerca; alla chiusura sparisce al primo fotogramma e sotto c'e' gia' la lista. Occupa
-    // tutto lo schermo (`ignoresSafeArea()`), cosi' il suo posto non dipende da niente; i tocchi li prende solo la
-    // barra, e fuori dalla ricerca nessuno (`allowsHitTesting(_:)`, iOS 13.0+,
+    // iPad. Si vede solo in ricerca; alla chiusura sparisce al primo fotogramma e sotto c'e' gia' la lista. Sta sopra
+    // il blocco della lista (`screen`) e arriva fino in fondo allo schermo (`ignoresSafeArea()`): quel posto non cambia
+    // con la ricerca ne' con la tastiera, e la parte alta della schermata (campo, ×, casetta) non le sta mai sotto. I
+    // tocchi li prende solo la barra, e fuori dalla ricerca nessuno (`allowsHitTesting(_:)`, iOS 13.0+,
     // https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:)). La sfumatura e' un disegno:
     // VoiceOver non la legge.
     private func keyboardCover(listContentBottom: CGFloat) -> some View {
@@ -210,6 +207,12 @@ struct QLiveShowsView: View {
                 VStack(spacing: 0) {
                     content
                 }
+                // A467 SEGUITO 6 (seguito 6, 2.2 e 2.3) — sopra il blocco, quello che sta attaccato alla tastiera
+                // (`keyboardCover`). Il fondo del contenuto della lista (`showList`) sale fin qui: lo usa la sfumatura
+                // sulla barra «Done».
+                .overlayPreferenceValue(ShowListContentBottomKey.self) { contentBottom in
+                    keyboardCover(listContentBottom: contentBottom)
+                }
             }
         }
         // Q20 §1: barra propria — non più `ToolbarItemGroup(.keyboard)`, scartato dal
@@ -217,7 +220,7 @@ struct QLiveShowsView: View {
         // e comunque uno slot dentro una barra dipinta dal SISTEMA, non da noi).
         // ⚠️ CORRETTO A467 seguito 6 (19/12/2026; seguito 6, 2.2 e 2.3) — prima: la barra stava qui, in un
         // «.safeAreaInset(edge: .bottom, spacing: 0) { if searchFieldFocused { keyboardDoneBar } }», sopra lo spazio della
-        // tastiera di SwiftUI. Ora sta sulla tastiera per mano di UIKit (`keyboardCover`, nel `body`): la barra e la
+        // tastiera di SwiftUI. Ora sta sulla tastiera per mano di UIKit (`keyboardCover`, qui sopra): la barra e la
         // lista non hanno piu' niente fra loro (la sfumatura finisce sul filo della barra, come dal seguito 3), e fra la
         // barra e la tastiera non si apre mai una fascia (CD017 §4).
         // Seguito 3, 2.3 — nel registro, il momento in cui la tastiera comincia a chiudersi: all'uscita deve stare fra le

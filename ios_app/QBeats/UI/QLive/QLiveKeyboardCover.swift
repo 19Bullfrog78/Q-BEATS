@@ -33,7 +33,8 @@ struct QLiveKeyboardState: Equatable {
     var covered: CGFloat = 0
 }
 
-/// La copertura nella schermata. Occupa tutto lo schermo e lascia passare i tocchi, salvo sulla barra.
+/// La copertura nella schermata. Occupa il posto che la schermata le da' (il blocco della lista, fino in fondo allo
+/// schermo) e lascia passare i tocchi, salvo sulla barra.
 struct QLiveKeyboardCover<Content: View>: UIViewControllerRepresentable {
     /// Il campo di ricerca ha il cursore: senza, la copertura non si vede mai.
     let isActive: Bool
