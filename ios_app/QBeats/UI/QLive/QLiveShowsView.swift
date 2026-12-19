@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 // MARK: - QLiveShowsView — Q-Live › Shows (frame ②, read-only) · S4a
 //
@@ -96,7 +97,17 @@ struct QLiveShowsView: View {
                     searchRow
                 }
 
-                content
+                // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.2) — `content` rende piu' viste (lista, linea, tondo) e un
+                // modificatore messo su un gruppo va a ogni vista del gruppo, non al gruppo («The modifier applies to all
+                // members of the group — and not to the group itself», https://developer.apple.com/documentation/swiftui/group,
+                // iOS 13.0+). Nel `VStack` le tre sono un blocco solo, e `.ignoresSafeArea(.keyboard, …)` vale per il
+                // blocco: quando il cursore va via e la tastiera sta ancora scendendo, la lista prende subito il suo
+                // posto finale, sopra la linea. Prima la lista, che non tocca il fondo, finiva per un momento dove la
+                // linea sarebbe stata sopra la tastiera, e la sfumatura scendeva da li' (fotogrammi del 19/12).
+                // ⚠️ CORRETTO A467 seguito 3 — prima: «content» senza il `VStack`.
+                VStack(spacing: 0) {
+                    content
+                }
                     // Q20 §4/§6: spostato qui, non più su tutto il `body` — `.keyboard`
                     // è una SafeAreaRegions distinta da `.container` (Apple, doc
                     // SafeAreaRegions: case separati). NON cancella l'inset della barra
@@ -108,6 +119,9 @@ struct QLiveShowsView: View {
                     // scheda: la barra e' un `safeAreaInset` del `body` (qui sotto) e il contenuto finisce sopra di
                     // lei; questo modificatore non lo impedisce. La regola nuova: mentre il campo di ricerca ha il
                     // cursore la linea e il tondo non ci sono e la lista arriva alla barra «Done» (`content`).
+                    // ⚠️ CORRETTO A467 seguito 3 (19/12/2026; seguito 3, 2.2) — prima non era detto: con la barra
+                    // presente il modificatore non cambia niente; conta quando la barra non c'e' piu' e la tastiera
+                    // sta ancora scendendo (il blocco qui sopra).
                     .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
@@ -116,7 +130,12 @@ struct QLiveShowsView: View {
         // e comunque uno slot dentro una barra dipinta dal SISTEMA, non da noi).
         // `safeAreaInset` compone con la safe-area automatica da tastiera: mostrata
         // solo a fuoco, si posiziona sopra di essa senza calcoli manuali.
-        .safeAreaInset(edge: .bottom) {
+        // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.1) — `spacing: 0`: la lista, e con lei la sfumatura, finisce sul
+        // bordo alto della barra. Senza, SwiftUI mette fra le due la distanza di sistema («or nil to use the default
+        // amount of spacing», https://developer.apple.com/documentation/swiftui/view/safeareainset(edge:alignment:spacing:content:)-4s51l,
+        // iOS 15.0+): 8 punti sulla foto del 19/12 (iPhone 13, build #983), la striscia dove la scheda tornava piena.
+        // ⚠️ CORRETTO A467 seguito 3 — prima: «.safeAreaInset(edge: .bottom) {».
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if searchFieldFocused {
                 keyboardDoneBar
             }
@@ -144,6 +163,20 @@ struct QLiveShowsView: View {
         .background(QLiveTheme.kbbar)
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.13)).frame(height: 1)
+        }
+        .background { topEdgeLog(of: "barra-Done", on: UIResponder.keyboardDidShowNotification) }
+    }
+
+    // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.1 c) — una riga di registro col bordo alto di una vista nello spazio dello
+    // schermo, quando la tastiera ha finito di aprirsi o di chiudersi: la barra «Done» con la tastiera aperta, la linea
+    // con la tastiera chiusa. Deve essere uguale al «fondo» della riga «sfumatura» (`showList`). Non disegna niente.
+    private func topEdgeLog(of name: String, on notification: Notification.Name) -> some View {
+        GeometryReader { geo in
+            let top = Double(Self.globalFrame(geo).minY)
+            Color.clear
+                .onReceive(NotificationCenter.default.publisher(for: notification)) { _ in
+                    os_log("[Q-BEATS][A467-S3] %{public}@ bordo-alto:%.1f", log: .default, type: .default, name, top)
+                }
         }
     }
 
@@ -314,6 +347,7 @@ struct QLiveShowsView: View {
                     .fill(QStageTheme.line2)
                     .frame(maxWidth: .infinity)
                     .frame(height: 1)
+                    .background { topEdgeLog(of: "linea", on: UIResponder.keyboardDidHideNotification) }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 // .metrofab (§CSS): margin-top:auto (qui: dopo lo scroll greedy). A467 SEGUITO 1 (18/12/2026; seguito
@@ -369,23 +403,48 @@ struct QLiveShowsView: View {
         // `LinearGradient(gradient:startPoint:endPoint:)`, iOS 13.0+,
         // https://developer.apple.com/documentation/swiftui/lineargradient/init(gradient:startpoint:endpoint:)).
         // ⚠️ CORRETTO A467 seguito 1 — prima: «alta 40», due colori (`screenBackground` da 0 a pieno), `.frame(height: 40)`.
+        // A467 SEGUITO 3 (19/12/2026; seguito 3, 2.1 e 2.2) — `clipped()` (iOS 13.0+,
+        // https://developer.apple.com/documentation/swiftui/view/clipped(antialiased:)): la lista si vede solo dentro il
+        // riquadro della vista che scorre, lo stesso della sfumatura. Quando il riquadro tocca l'area sicura (la barra
+        // «Done» e la tastiera) una `ScrollView` disegna le schede anche sotto, fino al fondo dello schermo, e la
+        // sfumatura non ci arriva. Cosi' il fondo della lista che si vede e quello della sfumatura sono lo stesso bordo,
+        // anche mentre la tastiera si muove. La sfumatura c'e' sempre, alta 0 quando la regola dice «niente»: se
+        // comparisse e sparisse, sparendo resterebbe per un momento dov'era, a meta' pagina, con la lista corta.
+        // ⚠️ CORRETTO A467 seguito 3 — prima: nessun `clipped()`, e «il fondo della parte che si vede e' quello del
+        // `GeometryReader` della sfumatura», falso con la tastiera aperta; «if let fadeHeight = …», la sfumatura solo
+        // quando la lista continua.
+        .clipped()
         .overlayPreferenceValue(ShowListContentBottomKey.self) { contentBottom in
             GeometryReader { geo in
-                if let fadeHeight = ListContinuesBelow.fadeHeight(contentBottom: Double(contentBottom),
-                                                                  viewportBottom: Double(Self.globalFrame(geo).maxY)) {
-                    LinearGradient(gradient: Gradient(stops: [
-                                       .init(color: screenBackground.opacity(0), location: 0),
-                                       .init(color: screenBackground.opacity(0.7), location: 0.5),
-                                       .init(color: screenBackground, location: 1)
-                                   ]),
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: CGFloat(fadeHeight))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                }
+                let viewportBottom = Double(Self.globalFrame(geo).maxY)
+                let fadeHeight = ListContinuesBelow.fadeHeight(contentBottom: Double(contentBottom),
+                                                               viewportBottom: viewportBottom) ?? 0
+                LinearGradient(gradient: Gradient(stops: [
+                                   .init(color: screenBackground.opacity(0), location: 0),
+                                   .init(color: screenBackground.opacity(0.7), location: 0.5),
+                                   .init(color: screenBackground, location: 1)
+                               ]),
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: CGFloat(fadeHeight))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    // Seguito 3, 2.1 c — le misure nel registro, a tastiera aperta e chiusa: il «fondo» deve essere
+                    // uguale al bordo alto della barra «Done», o della linea (`topEdgeLog`).
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                        Self.logFade(keyboard: "aperta", bottom: viewportBottom, height: fadeHeight)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                        Self.logFade(keyboard: "chiusa", bottom: viewportBottom, height: fadeHeight)
+                    }
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    // A467 SEGUITO 3 (seguito 3, 2.1 c) — la riga di registro della sfumatura.
+    private static func logFade(keyboard: String, bottom: Double, height: Double) {
+        os_log("[Q-BEATS][A467-S3] sfumatura tastiera:%{public}@ fondo:%.1f altezza:%.1f",
+               log: .default, type: .default, keyboard, bottom, height)
     }
 
     // A467 (par. 2.4 c) — il riquadro di una vista nello spazio dello schermo, lo stesso per la lista e per la parte che
