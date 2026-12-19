@@ -70,6 +70,10 @@ struct QLiveShowsView: View {
         return store.sortedSetlists(filtered)
     }
 
+    // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.3) — le schede a schermo, nel loro ordine: l'identita' della lista
+    // (`content`). Cambiano quando cambiano i trovati; non cambiano se una lettera in piu' trova gli stessi show.
+    private var shownShowIDs: [Setlist.ID] { visibleShows.map(\.id) }
+
     // A467 (17/12/2026; mandato A467, par. 2.4 b, decisione del referee) — il fondo dello schermo in un valore solo: lo
     // usano il fondo nel `body` e la sfumatura in fondo alla lista (`showList`), cosi' i due non si separano.
     // ⚠️ CORRETTO A467 — prima: «Color(hex: "#0e0e10")» scritto nel `body`.
@@ -491,7 +495,28 @@ struct QLiveShowsView: View {
                 noMatchHint
                     .padding(.bottom, keyboardInset)
             } else {
+                // A467 SEGUITO 7 (19/12/2026; seguito 7, 2.1 b e 2.3) — LA LISTA MAI OLTRE LA SUA FINE. Quando le schede a
+                // schermo cambiano (una lettera scritta o cancellata, la ×), la lista nasce di nuovo e parte dalla prima
+                // scheda: `id(_:)` con le schede a schermo come valore (`shownShowIDs`), «When the proxy value specified by
+                // the `id` parameter changes, the identity of the view — for example, its state — is reset» (iOS 13.0+,
+                // https://developer.apple.com/documentation/swiftui/view/id(_:)). Dove la lista e' scorsa e' stato suo.
+                // Finche' le schede restano le stesse (una lettera che non cambia i trovati, la tastiera che si apre o si
+                // chiude) la lista resta dov'e'. Il cambio non e' animato: `transition(_:)` con `identity` («A transition
+                // that returns the input view, unmodified, as the output view», iOS 13.0+,
+                // https://developer.apple.com/documentation/swiftui/anytransition/identity) lo tiene tale anche se
+                // capitasse dentro un movimento della tastiera.
+                // ⚠️ CORRETTO A467 seguito 7 — prima: «showList» e basta. Con la lista scorsa in fondo (18 schede, circa
+                // 1028 punti dall'inizio) e i trovati scesi a 6 (contenuto alto circa 497), la lista restava dov'era, oltre
+                // la sua fine, vuota, finche' un dito non la toccava (prova della #988, 19/12 21:07: da 26,8 a 33,1 s).
+                // La `LazyVStack` crea solo le schede che cadono nella parte che si vede, e li' non ne cadeva nessuna.
                 showList
+                    // Seguito 7, 2.5 — nel registro, ogni volta che la lista nasce: all'ingresso e a ogni cambio dei trovati.
+                    .onAppear {
+                        os_log("[Q-BEATS][A467-S7] lista nuova trovati:%ld", log: .default, type: .default,
+                               visibleShows.count)
+                    }
+                    .id(shownShowIDs)
+                    .transition(.identity)
             }
             // A467 SEGUITO 2 (18/12/2026; seguito 2, 2.1; CD016 §4; DECISIONI_MAURO_2026-12-18, 1.8 e 8.4) — mentre
             // il campo di ricerca ha il cursore (`searchFieldFocused`) la linea e il metronomo tondo non ci sono: la
