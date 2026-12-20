@@ -209,10 +209,13 @@ enum SectionAdmissibility {
     }
 
     /// Che cosa scrive «Reset accents» (D2): gli accenti che l'app da' oggi a una sezione nuova
-    /// (`SongSection.makeDefault()`, [1, 0, 0, 0]) portati al metro della sezione con la regola dell'editor
-    /// (`resizedAccents`). Per un metro dentro i limiti il risultato e' sempre ammesso (valori 0 e 1, lunghezza giusta).
+    /// (`SongSection.makeDefault()`, [2, 1, 1, 1]) portati al metro della sezione con la regola dell'editor
+    /// (`resizedAccents`): l'accento solo sull'uno, gli altri battiti normali, in ogni metro da 1 a 16 (152 B con 154 A).
+    /// Per un metro dentro i limiti il risultato e' sempre ammesso (valori 2 e 1, lunghezza giusta).
     /// Il tasto si vede solo col metro dentro i limiti; per un metro fuori qui si usa il limite piu' vicino, come
     /// protezione (nessuna vista lo chiede).
+    /// ⚠️ CORRETTO A467 (17/12/2026; mandato A467, par. 2.1) — prima: «(`SongSection.makeDefault()`, [1, 0, 0, 0])» e
+    /// «(valori 0 e 1, lunghezza giusta)».
     static func resetAccents(beatsPerBar: UInt32) -> [UInt8] {
         let clamped = min(max(beatsPerBar, beatsPerBarRange.lowerBound), beatsPerBarRange.upperBound)
         return resizedAccents(SongSection.makeDefault().accentPattern, to: Int(clamped))

@@ -60,9 +60,9 @@ struct ShowsListView: View {
 
     // Lista visibile = filtrata (search locale) POI ordinata (stato condiviso nello store).
     private var visibleShows: [Setlist] {
-        let filtered = searchText.isEmpty
-            ? store.setlists
-            : store.setlists.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+        // A467 SEGUITO 1 (18/12/2026; seguito 1, 2.1) — il nome che si legge sulla scheda (`ShowSearch`, Models).
+        // ⚠️ CORRETTO A467 seguito 1 — prima: «$0.name.localizedCaseInsensitiveContains(searchText)».
+        let filtered = ShowSearch.filter(store.setlists, searchText: searchText)
         return store.sortedSetlists(filtered)
     }
 
@@ -129,12 +129,19 @@ struct ShowsListView: View {
         .padding(.bottom, 12)
     }
 
-    // .cnt (§CSS) = conteggio TOTALE degli show (non del filtrato). Plurale Q12.
+    // .cnt (§CSS) = la riga sotto «Shows»: col campo di ricerca vuoto il conteggio TOTALE degli show; con del testo
+    // nel campo i trovati sul totale. Plurale Q12.
     // A461 (par. 2.2) — il testo, lo stesso di prima, viene dalla regola delle due testate (Models/CatalogTotalText.swift).
     // A464 SEGUITO 3 (seguito 3, 2.3) — nil con la libreria non caricata (`CatalogTotalText.shows(_:libraryNotLoaded:)`).
     // ⚠️ CORRETTO A464 seguito 3 — prima: «String», «CatalogTotalText.shows(store.setlists.count)».
+    // A467 SEGUITO 2 (18/12/2026; seguito 2, 2.2; CD016 §2 e §3, R1; punto 163, Mauro 18/12 16:26) — la stessa riga
+    // di Q-Live › Shows: «18 shows» col campo vuoto, «5 of 18 shows» con del testo nel campo. I trovati sono le
+    // schede a schermo: `visibleShows`, la stessa lista filtrata che la vista mostra.
+    // ⚠️ CORRETTO A467 seguito 2 — prima: «conteggio TOTALE degli show (non del filtrato)» e
+    // «CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)».
     private var showCountLabel: String? {
-        CatalogTotalText.shows(store.setlists.count, libraryNotLoaded: store.isLibraryNotLoaded)
+        CatalogTotalText.shows(store.setlists.count, found: visibleShows.count, searchText: searchText,
+                               libraryNotLoaded: store.isLibraryNotLoaded)
     }
 
     // MARK: - Search row (.searchrow / .search / .sortbtn §CSS) — omessa nell'empty (punto 5)
