@@ -65,4 +65,12 @@ final class PezziFogliA473Tests: XCTestCase {
         // Anche senza sezioni.
         XCTAssertEqual(SongMetaLine.text(for: song([]), addsBackingTrack: true), "0 sections \u{00B7} backing track")
     }
+
+    // MARK: l'attesa (3.9)
+
+    func testLAttesa() {
+        // A schermo coi puntini in un carattere solo (U+2026); la voce dice la frase senza puntini.
+        XCTAssertEqual(CatalogText.loadingLibrary, "Loading library\u{2026}")
+        XCTAssertEqual(CatalogText.loadingLibrarySpoken, "Loading library")
+    }
 }

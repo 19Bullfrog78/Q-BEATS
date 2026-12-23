@@ -109,6 +109,11 @@ enum CatalogText {
         let showWord = shows == 1 ? "show" : "shows"
         return "\(songs) \(songWord), \(shows) \(showWord). Your unreadable library is set aside, not deleted."
     }
+
+    // A473 (23/12/2026; mandato A473, par. 3.9) — l'attesa dei due fogli del backup (UI/Components/BackupSheetNotices.swift).
+    // TESTO CD014 _2 §3.3 (158 A), firmato da Mauro il 17/12: i puntini sono U+2026. VoiceOver dice la frase senza puntini.
+    static let loadingLibrary = "Loading library…"
+    static let loadingLibrarySpoken = "Loading library"
 }
 
 /// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate

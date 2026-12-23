@@ -325,7 +325,11 @@ private struct SongCard: View {
 /// pezzo piu' largo della riga va a capo dove deve. I testi non cambiano e non ricevono caratteri nuovi: ogni pezzo e' un
 /// `Text` e il pezzo che non e' l'ultimo porta il suo « ·». Per VoiceOver la riga e' una sola, col testo intero. Il
 /// carattere e il colore arrivano dalla vista che la contiene; `tracking` e' la spaziatura delle lettere. La usano la
-/// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il risultato dell'import (`ImportView`).
+/// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`), il risultato dell'import (`ImportView`) e i
+/// pezzi dei due fogli del backup (UI/Components/BackupSheetKit.swift e BackupSheetNotices.swift: le schede, la levetta e la
+/// riga dei fogli).
+/// ⚠️ CORRETTO A473 — prima: «La usano la lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il
+/// risultato dell'import (`ImportView`).»
 struct AdmissibilityWrappedLine: View {
     let line: String
     var tracking: CGFloat = 0
