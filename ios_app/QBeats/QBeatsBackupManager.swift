@@ -13,21 +13,39 @@ struct ImportResult: Sendable {
     /// A462 (par. 2.3; CD006 _3, 6.5) — la riga delle impostazioni nel risultato; nil se le impostazioni non erano
     /// chieste o il backup non le ha (allora nessuna riga, come prima).
     var settingsLine: ImportedSettingsLine? = nil
+    /// A472 (22/12/2026; mandato A472, par. 2.3, 2.8 a) — solo le nuove, dal conto del passo unico. ⚠️ CORRETTO A472 —
+    /// prima contava anche le copie rinominate, che `songsDuplicated` contava a parte: non nascono piu'.
     var songsImported: Int
-    var songsDuplicated: Int
+    /// A472 — le canzoni del telefono sostituite da quelle del backup.
+    var songsReplaced: Int
+    /// A472 — solo i nuovi.
     var setlistsImported: Int
+    /// A472 — gli show del telefono sostituiti da quelli del backup.
+    var setlistsReplaced: Int
     var audioFilesImported: Int
+    /// A472 (par. 2.8 c, d) — le canzoni entrate, nuove o sostituite, la cui base non e' entrata
+    /// (`BackupBaseRule.songsWithBaseNotImported`), nell'ordine del backup.
+    var songsWithBaseNotImported: [Song] = []
     /// A443 (par. 2.7) — l'import e' entrato in memoria ma il salvataggio sul dispositivo e' fallito (I2).
     var notSavedToDevice: Bool
     /// A445 (par. 2.4) — le canzoni scelte e rimaste fuori dall'ammissibile (3.1), nell'ordine del manifesto.
+    /// ⚠️ CORRETTO A472 (par. 2.1 a) — prima: «le canzoni scelte e rimaste fuori»: tutte quelle fuori misura, scelte o no.
     var rejectedSongs: [ImportRejectedSong] = []
-    /// A445 (par. 2.4) — gli show scelti accorciati (3.2), solo quelli toccati.
+    /// A445 (par. 2.4) — gli show scelti accorciati (3.2), solo quelli toccati. A472: dal passo unico.
     var shortenedShows: [ImportShortenedShow] = []
 
-    /// A445 (133) — non e' entrato niente: zero canzoni, zero show, impostazioni non importate, zero file audio.
+    /// A445 (133) — non e' entrato niente: zero canzoni, zero show, impostazioni non importate, zero file audio. A472: e
+    /// niente e' stato sostituito.
     var nothingImported: Bool {
-        BackupImportPlan.nothingImported(songsImported: songsImported, setlistsImported: setlistsImported,
+        BackupImportPlan.nothingImported(songsImported: songsImported, songsReplaced: songsReplaced,
+                                         setlistsImported: setlistsImported, setlistsReplaced: setlistsReplaced,
                                          settingsImported: settingsImported, audioFilesImported: audioFilesImported)
+    }
+
+    /// A472 (par. 2.8) — le righe nuove del risultato (Models/ImportResultLines.swift).
+    var lines: ImportResultLines {
+        ImportResultLines(songsReplaced: songsReplaced, showsReplaced: setlistsReplaced,
+                          basesImported: audioFilesImported, songsWithBaseNotImported: songsWithBaseNotImported)
     }
 }
 
@@ -272,6 +290,21 @@ enum QBeatsBackupManager {
                    log: .default, type: .default, extractDir.lastPathComponent)
             throw error
         }
+        // A472 (22/12/2026; mandato A472, par. 2.6; Models/BackupDoubles.swift) — gli id doppi dentro il file: due canzoni
+        // con lo stesso id, il file si rifiuta; due show, ne resta uno se sono uguali, se no gli altri prendono un id nuovo.
+        switch BackupDoubles.check(manifest) {
+        case .refused(let ids):
+            try? fm.removeItem(at: extractDir)
+            os_log("[Q-BEATS][IMPORT] file rifiutato motivo:canzoni-con-lo-stesso-id id-ripetuti:%d nome:%{public}@",
+                   log: .default, type: .default, ids, extractDir.lastPathComponent)
+            throw BackupError.invalidArchive
+        case .accepted(let cleaned):
+            if cleaned.equalShowsDropped + cleaned.showsWithNewID > 0 {
+                os_log("[Q-BEATS][IMPORT] show con lo stesso id nel file uguali-tolti:%d con-id-nuovo:%d",
+                       log: .default, type: .default, cleaned.equalShowsDropped, cleaned.showsWithNewID)
+            }
+            manifest = cleaned.manifest
+        }
         manifest.extractedDir = extractDir
         logger.info("parse — manifest OK: \(manifest.songs.count) songs, \(manifest.setlists.count) setlists")
         return manifest
@@ -320,11 +353,16 @@ enum QBeatsBackupManager {
 
     // MARK: Import Selected
 
+    /// A472 (22/12/2026; mandato A472, par. 2.1) — `songIDs` e `setlistIDs` sono le spunte, e contano solo per quello che il
+    /// telefono non ha; `replaceSongIDs` e `replaceSetlistIDs` sono le scelte «Backup», senza valore di partenza: chi chiama
+    /// le scrive.
     static func importSelected(
         manifest: BackupManifest,
         importSettings: Bool,
         songIDs: Set<UUID>,
         setlistIDs: Set<UUID>,
+        replaceSongIDs: Set<UUID>,
+        replaceSetlistIDs: Set<UUID>,
         includeAudio: Bool,
         store: QBeatsStore
     ) async throws -> ImportResult {
@@ -357,19 +395,34 @@ enum QBeatsBackupManager {
         // qui sotto restano com'erano» e «le analisi e l'audio si prendono solo dalle ammesse» non bastano piu': le
         // impostazioni si controllano e si assegnano dopo il passo unico; l'audio e le analisi entrano solo per le basi
         // che passano la regola di `BackupBaseRule` e che sono state copiate.
+        // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.1, 2.4 e 2.10). Qui sopra «coi duplicati rinominati come prima
+        // (la ricostruzione con `metronomeMode`, A5c-2, ora sta li')» e «negli show scelti si tolgono gli id delle rifiutate,
+        // e solo quelli» non valgono piu': una canzone o uno show gia' sul telefono resta com'e' o lo sostituisce quello del
+        // backup, senza copie; negli show restano solo gli id che portano a una canzone (`ImportShowTrim`, nel passo unico).
         // A462 (par. 2.1): insieme agli id, i nomi delle basi delle canzoni del telefono, e la cartella delle basi.
-        let (existingIDs, phoneBaseNames, backtracksFolder): (Set<UUID>, Set<String>, URL?) = await MainActor.run {
-            (Set(store.songs.map(\.id)), Set(store.songs.compactMap(\.backtrackFilename)), store.backtracksFolderURL)
+        // A472: al posto degli id, le canzoni e gli show del telefono. I nomi delle basi sono quelli di TUTTE le canzoni,
+        // comprese quelle che si sostituiscono (par. 2.5 d).
+        let (phoneSongs, phoneSetlists, backtracksFolder): ([Song], [Setlist], URL?) = await MainActor.run {
+            (store.songs, store.setlists, store.backtracksFolderURL)
         }
+        let phoneBaseNames = Set(phoneSongs.compactMap(\.backtrackFilename))
         let plan = BackupImportPlan.make(manifest: manifest,
                                          songIDs: songIDs,
                                          setlistIDs: setlistIDs,
-                                         existingIDs: existingIDs,
-                                         dateTag: formattedDate())
-        let songsDuplicated = plan.songsDuplicated
+                                         replaceSongIDs: replaceSongIDs,
+                                         replaceSetlistIDs: replaceSetlistIDs,
+                                         phoneSongs: phoneSongs,
+                                         phoneSetlists: phoneSetlists)
         let admittedEntries = plan.admittedEntries
         os_log("[Q-BEATS][IMPORT] ammissibile ammesse:%d rifiutate:%d show-accorciati:%d",
                log: .default, type: .default, plan.songsToAdd.count, plan.rejected.count, plan.shortenedShows.count)
+        // A472 (22/12/2026; mandato A472, par. 2.10) — i conti del piano.
+        os_log("[Q-BEATS][IMPORT] piano canzoni nuove:%d sostituite:%d tenute:%d uguali:%d rifiutate:%d",
+               log: .default, type: .default, plan.songCounts.new, plan.songCounts.replaced, plan.songCounts.kept,
+               plan.songCounts.same, plan.rejected.count)
+        os_log("[Q-BEATS][IMPORT] piano show nuovi:%d sostituiti:%d tenuti:%d uguali:%d",
+               log: .default, type: .default, plan.setlistCounts.new, plan.setlistCounts.replaced,
+               plan.setlistCounts.kept, plan.setlistCounts.same)
         for rejected in plan.rejected {
             os_log("[Q-BEATS][IMPORT] canzone rifiutata nome:%{public}@ violazione:%{public}@ altre:%d",
                    log: .default, type: .default, rejected.name,
@@ -385,7 +438,8 @@ enum QBeatsBackupManager {
         let baseDecisions = BackupBaseRule.decide(entries: admittedEntries,
                                                   includeAudio: includeAudio && extractDir != nil
                                                       && backtracksFolder != nil,
-                                                  phoneBaseNames: phoneBaseNames)
+                                                  phoneBaseNames: phoneBaseNames,
+                                                  replacedBaseNames: plan.replacedBaseNames)
         for (index, decision) in baseDecisions.enumerated() {
             guard let refusal = decision.refusal else { continue }
             os_log("[Q-BEATS][IMPORT] base non entra canzone:%{public}@ motivo:%{public}@",
@@ -438,13 +492,10 @@ enum QBeatsBackupManager {
         // Le canzoni come entrano: il nome della base solo dove la base e' copiata; alle altre il nome si toglie.
         let songsToAdd = BackupBaseRule.songs(plan.songsToAdd, decisions: baseDecisions, copied: Set(stagedBases.keys))
 
-        // Setlists — A445: quelli scelti, accorciati dal piano.
-        let selectedSetlists = plan.setlists
-
         // Backtrack metadata (A5c-2) — SELEZIONE + MERGE non-distruttivo.
         // Selezione: solo le entry di manifest.backtracks il cui filename
         // appartiene alle song SELEZIONATE (le duplicate conservano il
-        // filename, vedi ricostruzione sopra). Backup VECCHIO senza chiave →
+        // filename, vedi ricostruzione sopra: ⚠️ CORRETTO A472, le duplicate non nascono piu'). Backup VECCHIO senza chiave →
         // `?? []`: zero entry, zero throw (FS2/FS4 pinnano l'optionality).
         // La POLITICA vive in BacktrackFile.merged (pura, banco FS5) — qui
         // solo applicazione: si upserta il VINCITORE, e SOLO se differisce
@@ -462,7 +513,10 @@ enum QBeatsBackupManager {
         // ⚠️ CORRETTO A462 (13/12/2026; mandato A462, par. 2.1). Qui sopra «(`plan.incomingBacktracks`)» non vale piu':
         // le analisi che entrano sono solo quelle delle basi che entrano davvero (`BackupBaseRule.backtracks`, sui nomi
         // delle canzoni come entrano); l'analisi di una canzone entrata senza base non entra.
-        let incomingBacktracks = BackupBaseRule.backtracks(manifest.backtracks, enteringSongs: songsToAdd)
+        // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.5 e). Qui sopra «sui nomi delle canzoni come entrano» non vale
+        // piu': sui nomi delle basi copiate in questo import; l'analisi di una base tenuta dal telefono non cambia.
+        let incomingBacktracks = BackupBaseRule.backtracks(manifest.backtracks, decisions: baseDecisions,
+                                                           copied: Set(stagedBases.keys))
         // A464 SEGUITO 2 (16/12/2026; seguito 2, 2.3; risposta al fermo, 1.1) — solo nelle build DEBUG, il guasto a comando
         // «il prossimo import del ripristino viene rifiutato dopo la messa da parte» (Models/CatalogFaults.swift): qui, al
         // punto del rifiuto 2, dopo la copia dei temporanei delle basi e prima del passo unico, e solo in un ripristino
@@ -483,9 +537,15 @@ enum QBeatsBackupManager {
         }
         #endif
 
-        let outcome = await store.importCatalog(songs: songsToAdd,
-                                                setlists: selectedSetlists,
-                                                incomingBacktracks: incomingBacktracks)
+        // A472 (22/12/2026; mandato A472, par. 2.3 e 2.4): gli show vanno al passo unico com'erano nel backup, e li accorcia
+        // lui sul catalogo del momento; il suo rapporto dice che cosa e' entrato davvero.
+        let outcome = await store.importCatalog(CatalogImportRequest(songs: songsToAdd,
+                                                                     replacingSongIDs: plan.replacingSongIDs,
+                                                                     setlists: plan.setlistsToImport,
+                                                                     replacingSetlistIDs: plan.replacingSetlistIDs,
+                                                                     backupSongNames: plan.backupSongNames,
+                                                                     backtracks: incomingBacktracks))
+        let report = outcome.report
         if case .rifiutato(let reason) = outcome.response {
             // Non succede dopo il controllo qui sopra (la scrittura e' tutto e non cambia nel processo), salvo i dati di
             // prova caricati in mezzo (A448).
@@ -503,9 +563,27 @@ enum QBeatsBackupManager {
         } else {
             notSavedToDevice = false
         }
-        logger.info("importSelected — \(songsToAdd.count) songs (\(songsDuplicated) duplicated)")
-        logger.info("importSelected — \(selectedSetlists.count) setlists")
-        logger.info("importSelected — backtracks: \(incomingBacktracks.count) selected, \(outcome.backtracksMerged) merged")
+        logger.info("importSelected — songs: \(report.songsAdded.count) added, \(report.songsReplaced.count) replaced")
+        logger.info("importSelected — setlists: \(report.setlistsAdded.count) added, \(report.setlistsReplaced.count) replaced")
+        logger.info("importSelected — backtracks: \(incomingBacktracks.count) selected, \(report.backtracksMerged) merged")
+        // A472 (par. 2.10) — una riga per ogni show accorciato, dal rapporto del passo unico, con tutti i posti tolti.
+        for show in report.shortenedShows {
+            let places = show.removed.map { "#\($0.position) \($0.name.isEmpty ? "-" : $0.name)" }.joined(separator: ", ")
+            os_log("[Q-BEATS][IMPORT] show accorciato nome:%{public}@ canzoni:%d di:%d tolte:%{public}@",
+                   log: .default, type: .default, show.name, show.remainingCount, show.originalCount, places)
+        }
+
+        // A472 (par. 2.3) — la base di una canzone che alla fine non e' entrata (il telefono ha preso quell'id nel frattempo)
+        // non va al suo posto: il suo temporaneo si toglie.
+        let enteredSongIDs = report.enteredSongIDs
+        let basesNotEntered = stagedBases.filter { !enteredSongIDs.contains(songsToAdd[$0.key].id) }
+        if !basesNotEntered.isEmpty {
+            for index in basesNotEntered.keys { stagedBases[index] = nil }
+            let discarded = Array(basesNotEntered.values)
+            await Task.detached(priority: .utility) { BackupBaseFiles.discard(discarded) }.value
+            os_log("[Q-BEATS][IMPORT] temporanei tolti motivo:canzone-non-entrata conto:%d",
+                   log: .default, type: .default, discarded.count)
+        }
 
         // Audio — A443 (par. 2.6): la cartella delle basi si legge sul filo principale, dalla cartella dei dati scelta
         // una volta sola nel caricamento, e si passa dentro il Task.detached.
@@ -516,17 +594,19 @@ enum QBeatsBackupManager {
         // canzone e' gia' entrata col nome; il caso e' nel referto di A462).
         // ⚠️ CORRETTO A462 SEGUITO-2 (14/12/2026): il temporaneo che non prende il posto resta nella cartella, e lo mette
         // al posto la ripresa, all'avvio o all'import dopo. Lo stesso se l'app si chiude prima di questo blocco.
-        var audioFilesImported = 0
+        // A472 (par. 2.8 c, d): non piu' solo quante, ma quali (le posizioni in `baseDecisions`): il risultato dice anche le
+        // canzoni la cui base non e' arrivata al suo posto.
+        var basesInPlace: Set<Int> = []
         if let btDst = backtracksFolder, !stagedBases.isEmpty {
             let staged = stagedBases
-            audioFilesImported = await Task.detached(priority: .utility) { () -> Int in
-                var count = 0
+            basesInPlace = await Task.detached(priority: .utility) { () -> Set<Int> in
+                var inPlace: Set<Int> = []
                 for index in staged.keys.sorted() {
                     guard let temporary = staged[index], let filename = baseDecisions[index].filename else { continue }
                     do {
                         try BackupBaseFiles.commit(temporary: temporary,
                                                    destination: btDst.appendingPathComponent(filename))
-                        count += 1
+                        inPlace.insert(index)
                         logger.info("importSelected — audio copied: \(filename)")
                         // La grandezza si legge dal file al suo posto, dopo lo scambio.
                         let bytes = PhoneBaseFiles.bytes(at: btDst.appendingPathComponent(filename))
@@ -540,11 +620,26 @@ enum QBeatsBackupManager {
                                (error as NSError).domain, (error as NSError).code)
                     }
                 }
-                return count
+                return inPlace
             }.value
         }
+        let audioFilesImported = basesInPlace.count
         os_log("[Q-BEATS][IMPORT] basi copiate:%d di:%d",
                log: .default, type: .default, audioFilesImported, stagedBases.count)
+        // A472 (par. 2.10) — una riga per ogni canzone sostituita, con che cosa e' successo alla sua base; se la base del
+        // backup non entra, il motivo e' nella riga «base non entra» qui sopra.
+        let replacedSongIDs = Set(report.songsReplaced)
+        for (index, song) in plan.songsToAdd.enumerated() where replacedSongIDs.contains(song.id) {
+            let base = ReplacedSongBase.outcome(at: index, decisions: baseDecisions, copied: Set(stagedBases.keys),
+                                                inPlace: basesInPlace,
+                                                hadPhoneBase: plan.replacedBaseNames[song.id] != nil)
+            os_log("[Q-BEATS][IMPORT] canzone sostituita nome:%{public}@ base:%{public}@",
+                   log: .default, type: .default, song.name, base.rawValue)
+        }
+        // A472 (par. 2.8 d) — le canzoni entrate la cui base non e' entrata.
+        let songsWithBaseNotImported = BackupBaseRule.songsWithBaseNotImported(
+            plan.songsToAdd, decisions: baseDecisions, includeAudio: includeAudio,
+            replacedBaseNames: plan.replacedBaseNames, report: report, inPlace: basesInPlace)
 
         // Settings — A462 (13/12/2026; mandato A462, par. 2.3; Models/ImportedSettings.swift). Qui il passo unico e'
         // riuscito (canzoni e show sono in memoria). Le impostazioni del backup si controllano campo per campo sopra
@@ -583,13 +678,15 @@ enum QBeatsBackupManager {
         return ImportResult(
             settingsImported: settingsImported,
             settingsLine: settingsLine,
-            songsImported: songsToAdd.count,
-            songsDuplicated: songsDuplicated,
-            setlistsImported: selectedSetlists.count,
+            songsImported: report.songsAdded.count,
+            songsReplaced: report.songsReplaced.count,
+            setlistsImported: report.setlistsAdded.count,
+            setlistsReplaced: report.setlistsReplaced.count,
             audioFilesImported: audioFilesImported,
+            songsWithBaseNotImported: songsWithBaseNotImported,
             notSavedToDevice: notSavedToDevice,
             rejectedSongs: plan.rejected,
-            shortenedShows: plan.shortenedShows
+            shortenedShows: report.shortenedShows
         )
     }
 
@@ -653,11 +750,5 @@ enum QBeatsBackupManager {
     /// fixture dei file di prova: un decoder solo.
     private static func makeDecoder() -> JSONDecoder {
         BackupImportPlan.makeManifestDecoder()
-    }
-
-    private static func formattedDate() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
     }
 }

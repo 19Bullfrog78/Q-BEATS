@@ -17,7 +17,13 @@ import Foundation
 //          entra nessuna delle due;
 //        - non va sopra la base di un'altra canzone del telefono: un nome che e' gia' la base di una canzone del
 //          catalogo (vale anche per la copia rinominata di una canzone gia' presente).
+//          ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.5 d): le copie rinominate non nascono piu'. Contano le basi
+//          di TUTTE le canzoni del telefono, comprese quelle che si stanno sostituendo, anche se alla fine non le
+//          nomineranno piu'.
 //      Se no la canzone entra senza la base e senza il nome della base, e la sua analisi non entra.
+//      A472 (par. 2.5 a; 157 A) — prima di tutto questo: una canzone che sostituisce quella del telefono e nomina la sua
+//      stessa base tiene la base del telefono. Il nome resta scritto com'e' sul telefono, il file e l'analisi non si
+//      toccano, dal backup non si copia niente. Vale anche con «Include audio» spento.
 //      I nomi si confrontano senza distinguere maiuscole e minuscole e nella forma composta di Unicode: per prudenza
 //      (se il disco dell'iPhone le distingua e' non misurato; il confronto largo puo' solo rifiutare una base in piu').
 //
@@ -32,9 +38,14 @@ import Foundation
 //      lo toglieva. Ora il temporaneo porta nel nome la base a cui e' destinato, e all'avvio e prima di ogni import c'e'
 //      la ripresa (`BackupBaseFiles.recover`): se una canzone nomina quella base il passo unico e' riuscito (una base
 //      entra solo se nessuna canzone del telefono la nomina gia') e il temporaneo va al suo posto; se no si toglie.
+//      A472 (par. 2.5 d): la frase fra parentesi resta vera anche con le sostituzioni, ed e' il motivo del «comprese quelle
+//      che si stanno sostituendo» qui sopra: con una regola piu' larga, un'app chiusa fra la copia e il passo unico
+//      metterebbe il temporaneo sopra la base di una canzone del telefono.
 //
 // Chi applica: `QBeatsBackupManager.importSelected`. Il risultato a schermo delle basi non entrate («2 backing tracks
 // not imported») e' della parte c del mandato 6: qui il motivo va solo nel registro.
+// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.8 c e d) — il risultato a schermo adesso c'e': quali canzoni lo dice
+// `songsWithBaseNotImported`, le parole `ImportResultLines`. Il motivo resta solo nel registro (CD011 §2.2).
 
 /// Perche' una canzone entra senza la sua base. Il testo e' quello della riga di registro.
 enum BackupBaseRefusal: String, Equatable, Sendable {
@@ -66,6 +77,9 @@ struct BackupBaseDecision: Equatable, Sendable {
     let filename: String?
     /// Perche' entra senza base; nil se la base entra, o se la canzone non ha mai avuto una base.
     let refusal: BackupBaseRefusal?
+    /// A472 (22/12/2026; mandato A472, par. 2.5 a) — la canzone sostituisce quella del telefono e nomina la stessa base:
+    /// tiene questo nome, com'e' scritto sul telefono. Allora non c'e' ne' una base da copiare ne' un rifiuto.
+    var keptPhoneBase: String? = nil
 }
 
 enum BackupBaseRule {
@@ -86,18 +100,22 @@ enum BackupBaseRule {
         name.precomposedStringWithCanonicalMapping.lowercased()
     }
 
-    /// Una decisione per ogni voce che entra, nello stesso ordine. `entries`: le voci del manifesto delle canzoni scelte
-    /// e ammesse (`BackupImportPlan.admittedEntries`). `phoneBaseNames`: i `backtrackFilename` delle canzoni del telefono.
-    static func decide(entries: [BackupSongEntry], includeAudio: Bool,
-                       phoneBaseNames: Set<String>) -> [BackupBaseDecision] {
+    /// Una decisione per ogni voce che entra, nello stesso ordine. `entries`: le voci del manifesto delle canzoni che
+    /// entrano, nuove e da sostituire (`BackupImportPlan.admittedEntries`). `phoneBaseNames`: i `backtrackFilename` delle canzoni del telefono.
+    /// A472 (par. 2.5) — `phoneBaseNames` comprende le canzoni che si stanno sostituendo; `replacedBaseNames`: per id, la
+    /// base che la canzone del telefono da sostituire ha adesso (`BackupImportPlan.replacedBaseNames`).
+    static func decide(entries: [BackupSongEntry], includeAudio: Bool, phoneBaseNames: Set<String>,
+                       replacedBaseNames: [UUID: String]) -> [BackupBaseDecision] {
         let phoneKeys = Set(phoneBaseNames.map(comparisonKey))
+        let keptBases = entries.map { keptPhoneBase(of: $0.song, replacedBaseNames: replacedBaseNames) }
         var timesInBackup: [String: Int] = [:]
-        for entry in entries {
+        for (entry, kept) in zip(entries, keptBases) where kept == nil {
             if let audio = entry.audioFilename {
                 timesInBackup[comparisonKey(audio), default: 0] += 1
             }
         }
-        return entries.map { entry -> BackupBaseDecision in
+        return zip(entries, keptBases).map { entry, kept -> BackupBaseDecision in
+            if let kept { return BackupBaseDecision(filename: nil, refusal: nil, keptPhoneBase: kept) }
             let songBase = entry.song.backtrackFilename
             guard includeAudio else {
                 let hadSomething = entry.audioFilename != nil || songBase != nil
@@ -129,13 +147,24 @@ enum BackupBaseRule {
         }
     }
 
+    /// A472 (par. 2.5 a) — il nome della base del telefono, se questa canzone la tiene: la sostituita ne ha una e il backup
+    /// nomina la stessa (`comparisonKey`).
+    private static func keptPhoneBase(of song: Song, replacedBaseNames: [UUID: String]) -> String? {
+        guard let phoneBase = replacedBaseNames[song.id], let backupBase = song.backtrackFilename,
+              comparisonKey(phoneBase) == comparisonKey(backupBase) else { return nil }
+        return phoneBase
+    }
+
     /// Le canzoni come entrano nel passo unico: il nome della base resta solo a quelle la cui base e' stata copiata
     /// (`copied`: le posizioni, in `decisions`, delle basi copiate nei temporanei); a tutte le altre il nome si toglie.
+    /// A472 (par. 2.5 a) — chi tiene la base del telefono ne prende il nome.
     /// `songs` e `decisions` hanno lo stesso ordine e la stessa lunghezza (`BackupImportPlan.songsToAdd`).
     static func songs(_ songs: [Song], decisions: [BackupBaseDecision], copied: Set<Int>) -> [Song] {
         songs.enumerated().map { index, song -> Song in
             var entering = song
-            if index < decisions.count, copied.contains(index), let filename = decisions[index].filename {
+            if index < decisions.count, let kept = decisions[index].keptPhoneBase {
+                entering.backtrackFilename = kept
+            } else if index < decisions.count, copied.contains(index), let filename = decisions[index].filename {
                 entering.backtrackFilename = filename
             } else {
                 entering.backtrackFilename = nil
@@ -144,11 +173,35 @@ enum BackupBaseRule {
         }
     }
 
-    /// Le analisi del manifesto che entrano: solo quelle delle basi che entrano (i nomi delle canzoni di `songs`,
-    /// uscite da `BackupBaseRule.songs`). L'analisi di una canzone entrata senza base non entra.
-    static func backtracks(_ manifestBacktracks: [BacktrackFile]?, enteringSongs: [Song]) -> [BacktrackFile] {
-        let names = Set(enteringSongs.compactMap(\.backtrackFilename))
+    /// Le analisi del manifesto che entrano: solo quelle delle basi copiate in questo import (`copied`, come in `songs`).
+    /// L'analisi di una canzone entrata senza base non entra.
+    /// ⚠️ CORRETTO A472 (par. 2.5 e) — prima: «solo quelle delle basi che entrano (i nomi delle canzoni di `songs`, uscite da
+    /// `BackupBaseRule.songs`)»: coi nomi delle canzoni entrerebbe anche l'analisi della base tenuta dal telefono.
+    static func backtracks(_ manifestBacktracks: [BacktrackFile]?, decisions: [BackupBaseDecision],
+                           copied: Set<Int>) -> [BacktrackFile] {
+        let names = Set(decisions.enumerated().compactMap { copied.contains($0.offset) ? $0.element.filename : nil })
         return (manifestBacktracks ?? []).filter { names.contains($0.filename) }
+    }
+
+    /// A472 (par. 2.8 d; CD011, A2; CD014 _2, 3.2; VERIFICA_REFEREE_A466, par. 3, punto 3) — le canzoni entrate la cui base
+    /// conta come «not imported» nel risultato, che dice com'e' la canzone nel momento in cui lo mostra. `songs` e
+    /// `decisions`: come le ha rese il piano e la regola, col nome della base del backup. `report`: che cosa e' entrato
+    /// davvero. `inPlace`: le posizioni delle basi arrivate al loro posto.
+    ///   - «Include audio» acceso: ogni base che il backup nomina e che non e' arrivata al suo posto: un motivo della
+    ///     regola, il file che manca nell'archivio, la copia o lo scambio falliti.
+    ///   - Spento: solo quella di una sostituita che sul telefono aveva una base, perche' la perde.
+    ///   - Mai: la stessa base del telefono (2.5 a); una canzone che nel backup non nomina nessuna base (2.5 c).
+    static func songsWithBaseNotImported(_ songs: [Song], decisions: [BackupBaseDecision], includeAudio: Bool,
+                                         replacedBaseNames: [UUID: String], report: CatalogImportReport,
+                                         inPlace: Set<Int>) -> [Song] {
+        let entered = report.enteredSongIDs
+        let replaced = Set(report.songsReplaced)
+        return songs.enumerated().compactMap { index, song -> Song? in
+            guard index < decisions.count, decisions[index].keptPhoneBase == nil, song.backtrackFilename != nil,
+                  entered.contains(song.id), !inPlace.contains(index) else { return nil }
+            let losesItsBase = replaced.contains(song.id) && replacedBaseNames[song.id] != nil
+            return includeAudio || losesItsBase ? song : nil
+        }
     }
 }
 
@@ -242,7 +295,8 @@ enum BackupBaseFiles {
     /// temporaneo si toglie solo se la destinazione c'e' ancora (allora la base di prima e' al suo posto), se no resta:
     /// potrebbe essere l'unica copia.
     /// ⚠️ CORRETTO A462 SEGUITO-2 (14/12/2026): se lo scambio fallisce il temporaneo resta sempre, anche con un file al
-    /// posto della destinazione. Una base entra solo se nessuna canzone del telefono la nomina (`BackupBaseRule.decide`):
+    /// posto della destinazione. Una base entra solo se nessuna canzone del telefono la nomina (`BackupBaseRule.decide`; con
+    /// A472 anche le canzoni che si stanno sostituendo):
     /// quel file quindi non e' «la base di prima» della canzone ma un orfano con lo stesso nome, e il temporaneo e'
     /// l'unica copia di quella giusta. Lo mette al posto, o lo toglie, la ripresa (`recover`).
     static func commit(temporary: URL, destination: URL,

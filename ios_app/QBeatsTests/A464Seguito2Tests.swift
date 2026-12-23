@@ -34,8 +34,8 @@ final class A464Seguito2Tests: XCTestCase {
         let family = AlertCardIconFamily.red
         XCTAssertEqual([family.fullHex, "\(family.fillOpacity)", "\(family.strokeOpacity)"], ["#ff3b30", "0.12", "0.3"])
         XCTAssertEqual(AlertCardIcon.refused.colorHex, "#ff8a80", "il simbolo resta la scritta rossa")
-        for kind in [CatalogAlertKind.r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileBackupOpen, .fileUnreadable,
-                     .restoreFailed, .newLibraryFailed] {
+        for kind in [CatalogAlertKind.r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileEditorOpen, .fileBackupOpen,
+                     .fileUnreadable, .restoreFailed, .newLibraryFailed] {
             XCTAssertEqual(kind.card.icon.family, .red, kind.rawValue)
         }
     }
@@ -139,7 +139,7 @@ final class A464Seguito2Tests: XCTestCase {
         }
         let open = RestorePendingRule.importSheetCountsAsOpen(sheetOpen: false, fileBeingRead: false,
                                                               restorePending: true, restoreRunning: false)
-        let block = ExternalFileDecision.block(inQLive: false, roomHasShow: false, importSheetOpen: open,
+        let block = ExternalFileDecision.block(inQLive: false, roomHasShow: false, editorOpen: false, importSheetOpen: open,
                                                debugPageOpen: false)
         XCTAssertEqual(block, .importSheetOpen)
         let kind = block.flatMap(ExternalFileDecision.alert(for:))

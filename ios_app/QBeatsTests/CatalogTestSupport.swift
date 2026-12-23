@@ -98,7 +98,8 @@ enum CatalogTestData {
     /// gia' caduta per il tempo scaduto).
     static let timedOut = CatalogGateResponse.nonSalvato(CatalogSaveFailure(file: "tempo scaduto", error: "-",
                                                                             temporaryLeft: nil, originalLocation: nil))
-    static let timedOutImport = CatalogImportOutcome(response: timedOut, backtracksMerged: -1)
+    static let timedOutImport = CatalogImportOutcome(response: timedOut,
+                                                     report: CatalogImportReport(backtracksMerged: -1))
 
     /// I byte di un JSON rotto.
     static let brokenJSON = Data("[{\"id\": \"non e' un catalogo\"".utf8)
@@ -139,6 +140,18 @@ enum CatalogTestData {
             contents.songs.removeAll { $0.id == UUID() }
             return .applied
         }
+    }
+}
+
+extension CatalogPersistence {
+    /// A472 (22/12/2026) — l'import di sole voci nuove, com'era la firma prima di A472: le prove che non guardano le
+    /// sostituzioni la chiamano ancora cosi'.
+    func performImport(songs: [Song], setlists: [Setlist],
+                       incomingBacktracks: [BacktrackFile]) async -> CatalogImportOutcome {
+        await performImport(CatalogImportRequest(
+            songs: songs, replacingSongIDs: [], setlists: setlists, replacingSetlistIDs: [],
+            backupSongNames: Dictionary(songs.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }),
+            backtracks: incomingBacktracks))
     }
 }
 

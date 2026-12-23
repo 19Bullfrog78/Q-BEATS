@@ -60,7 +60,12 @@ enum CatalogDeletion {
     /// Il nome di una canzone come nella sua riga di Songs. A458 (par. 2.5): un nome vuoto o di soli spazi
     /// (`SectionNameDecision.isBlank`) e' «Untitled song».
     static func songName(_ song: Song) -> String {
-        SectionNameDecision.isBlank(song.name) ? untitledSong : song.name
+        songName(song.name)
+    }
+
+    /// A472 (22/12/2026; mandato A472, par. 2.9) — lo stesso, dal solo nome.
+    static func songName(_ name: String) -> String {
+        SectionNameDecision.isBlank(name) ? untitledSong : name
     }
 
     /// Il nome di uno show come nella sua scheda di Shows. A458 (par. 2.5): un nome vuoto o di soli spazi e'

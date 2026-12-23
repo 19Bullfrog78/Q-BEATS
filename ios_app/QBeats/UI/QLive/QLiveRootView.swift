@@ -46,6 +46,8 @@ struct QLiveRootView: View {
 
     @State private var page: QLivePage = .shows
     /// Show selezionata per il dettaglio — il payload separato di cui sopra (:42-43). ⟦S5a⟧.
+    /// A472 (22/12/2026; mandato A472, par. 2.12) — e' lo show com'era al tocco: quello da mostrare e da far partire lo dice
+    /// `ShowDetailRule.current` sul negozio di adesso.
     @State private var selectedSetlist: Setlist? = nil
     /// ⟦A343⟧ (10/09/2026) — IL BIVIO A TRE VIE: aperto/chiuso, e i due dati che
     /// mostra, risolti ALL'ATTO DI AGIRE in `leavePlayer()` dal runner. Non e' una
@@ -274,6 +276,10 @@ struct QLiveRootView: View {
         //    `selectedSetlist` non puo' cambiare: E' lo show del runner, invariante
         //    PER NAVIGAZIONE, non per dato. ⛔ Chi aprisse una via nuova verso
         //    `.shows` a runner vivo romperebbe questa garanzia. Misura: A341 §2.
+        // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.12) — «E' lo show del runner» vale per QUALE show, non per i
+        //    dati: `selectedSetlist` e' lo show com'era al tocco sulla lista, il runner nasce da quello del negozio al tocco
+        //    su START SHOW (`ShowDetailRule.current`), e il dettaglio mostra quello del negozio. A show aperto un import non
+        //    si apre (`ExternalFileDecision.block`), quindi il dettaglio e il runner restano sullo stesso.
         // Lettura di `runner` ALL'ATTO DI AGIRE, come la riga di `playbackState` sopra
         //    e come `orchestrateDirectorPlay` (A337): non e' un'osservazione
         //    attraverso il contenitore.
@@ -334,15 +340,19 @@ struct QLiveRootView: View {
         //    «show aperto» per A2 e ricalcola la proposta), attacca, naviga.
         let firstStart = roomSession.runner == nil
         if firstStart {
+            // A472 (22/12/2026; mandato A472, par. 2.12) — lo show del negozio in questo momento, non la copia presa al tocco
+            // sulla lista: un import puo' averlo sostituito sotto il dettaglio. Il runner, il nome e i numeri delle righe
+            // vengono tutti da qui. Sincrono, senza attese.
+            let current = ShowDetailRule.current(chosen: show, in: QBeatsStore.shared.setlists)
             // A458 SEGUITO-1 (10/12/2026; mandato A458, par. 2.7; seguito 1, 2.2) — i numeri di riga delle canzoni che
             // suonano, per «Untitled song N» nel player del Solo: subito prima di creare il runner, nello stesso passaggio
-            // sul main, dagli stessi dati (`show.songIDs` e il catalogo del negozio, che `SetlistRunner` risolve con
+            // sul main, dagli stessi dati (`current.songIDs` e il catalogo del negozio, che `SetlistRunner` risolve con
             // `QBeatsStore.resolve`). Non si ricalcolano mentre lo show suona.
-            let songRowNumbers = ShowResolution.playingRowNumbers(songIDs: show.songIDs,
+            let songRowNumbers = ShowResolution.playingRowNumbers(songIDs: current.songIDs,
                                                                   catalog: QBeatsStore.shared.songs)
-            roomSession.install(SetlistRunner(setlist: show,
+            roomSession.install(SetlistRunner(setlist: current,
                                               store: QBeatsStore.shared),
-                                showName: show.name,
+                                showName: current.name,
                                 songRowNumbers: songRowNumbers,
                                 audioEngine: audioEngine)
         }
@@ -403,7 +413,7 @@ struct QLiveRootView: View {
             // onSelectShow sopra, che valorizza selectedSetlist nello stesso gesto).
             if let show = selectedSetlist {
                 QLiveShowDetailView(
-                    setlist: show,
+                    chosenSetlist: show,
                     onBack: { navigate(to: .shows) },
                     // ⟦PORTA-RIENTRO⟧ ③ — l'unico bit che decide la PAROLA del
                     // bottone. ✅ LETTURA LEGITTIMA del contenitore-sessione, ed è

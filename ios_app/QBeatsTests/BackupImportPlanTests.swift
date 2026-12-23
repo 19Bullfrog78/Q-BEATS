@@ -3,7 +3,8 @@ import XCTest
 // === A445 · FASE 1, MANDATO 2, PARTE 1 (29/11/2026) — banco del piano dell'import (mandato, par. 5 d, g) ===
 // Le ammesse entrano, le rifiutate no; lo show di 12 con la 5, la 9 e la 11 rifiutate entra con 9 e le posizioni giuste;
 // uno show con sole rifiutate entra vuoto; uno show che nomina una canzone non scelta resta com'e'; i duplicati si
-// rinominano solo fra le ammesse; l'audio e le analisi solo dalle ammesse; «Nothing imported» solo con niente entrato.
+// rinominano solo fra le ammesse (⚠️ CORRETTO A472, 22/12/2026: da uno show si toglie ogni canzone che non c'e'; le copie
+// rinominate non nascono piu'; i casi del telefono e del passo unico sono in ImportRulesA472Tests.swift); l'audio e le analisi solo dalle ammesse; «Nothing imported» solo con niente entrato.
 // Poi i manifesti dei tre file di prova (fixture), col decoder vero dell'import.
 
 final class BackupImportPlanTests: XCTestCase {
@@ -33,12 +34,14 @@ final class BackupImportPlanTests: XCTestCase {
     }
 
     private func plan(_ m: BackupManifest, songs: Set<UUID>? = nil, shows: Set<UUID>? = nil,
-                      existing: Set<UUID> = []) -> BackupImportPlan {
+                      phoneSongs: [Song] = [], replace: Set<UUID> = []) -> BackupImportPlan {
         BackupImportPlan.make(manifest: m,
                               songIDs: songs ?? Set(m.songs.map(\.song.id)),
                               setlistIDs: shows ?? Set(m.setlists.map(\.setlist.id)),
-                              existingIDs: existing,
-                              dateTag: "2026-11-29")
+                              replaceSongIDs: replace,
+                              replaceSetlistIDs: [],
+                              phoneSongs: phoneSongs,
+                              phoneSetlists: [])
     }
 
     /// Lo show di 12 della prova: le rifiutate in 5, 9 e 11.
@@ -100,7 +103,9 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(short.without, "Without #1 X, #2 Y")
     }
 
-    func testShowNamingANotChosenOrAbsentSongStaysAsToday() {
+    /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.1 a e 2.4) — prima (`…StaysAsToday`) lo show teneva la non scelta e
+    /// l'assente, e la fuori misura non scelta non compariva fra le rifiutate.
+    func testShowNamingANotChosenOrAbsentSongLosesIt() {
         let good = entry("Good", [sec()])
         let badNotChosen = entry("Bad not chosen", [sec(bpm: 640)])
         let absent = UUID()
@@ -108,24 +113,35 @@ final class BackupImportPlanTests: XCTestCase {
         s.setlist.songIDs.append(absent)
         let m = manifest([good, badNotChosen], [s])
         let p = plan(m, songs: [good.song.id])
-        XCTAssertEqual(p.setlists.first?.songIDs ?? [], [good.song.id, badNotChosen.song.id, absent])
-        XCTAssertEqual(p.shortenedShows, [])
-        XCTAssertEqual(p.rejected, [])
+        XCTAssertEqual(p.setlists.first?.songIDs ?? [], [good.song.id])
+        XCTAssertEqual(p.shortenedShows.map(\.removed), [[ImportRemovedSong(position: 2, name: "Bad not chosen"),
+                                                          ImportRemovedSong(position: 3, name: "")]])
+        XCTAssertEqual(p.shortenedShows.map(\.without), ["Without #2 Bad not chosen, #3"])
+        XCTAssertEqual(p.rejected.map(\.name), ["Bad not chosen"])
         // Uno show non scelto non entra (come oggi).
         XCTAssertEqual(plan(m, shows: []).setlists.count, 0)
     }
 
-    func testDuplicatesRenamedOnlyAmongAdmitted() {
+    /// ⚠️ CORRETTO A472 (par. 2.1) — prima (`testDuplicatesRenamedOnlyAmongAdmitted`) la gia' presente entrava come copia,
+    /// «Good (importato 2026-11-29)», con un id nuovo.
+    func testSongsAlreadyOnThePhoneNeverBecomeRenamedCopies() {
         let good = entry("Good", [sec()])
         let bad = entry("Bad", [sec(bpm: 640)])
-        let p = plan(manifest([good, bad], []), existing: [good.song.id, bad.song.id])
-        XCTAssertEqual(p.songsDuplicated, 1)
-        XCTAssertEqual(p.songsToAdd.count, 1)
-        XCTAssertEqual(p.songsToAdd.first?.name, "Good (importato 2026-11-29)")
-        XCTAssertNotEqual(p.songsToAdd.first?.id, good.song.id)
-        XCTAssertEqual(p.songsToAdd.first?.metronomeMode, .adaptive)
-        XCTAssertEqual(p.songsToAdd.first?.countIn, 1)
-        XCTAssertEqual(p.rejected.map(\.name), ["Bad"])
+        var phoneGood = good.song
+        phoneGood.name = "Good on the phone"
+        let phone = [phoneGood, bad.song]
+        let mine = plan(manifest([good, bad], []), phoneSongs: phone)
+        XCTAssertEqual(mine.songsToAdd.count, 0)
+        XCTAssertEqual(mine.songCounts, ImportCounts(kept: 1))
+        XCTAssertEqual(mine.rejected.map(\.name), ["Bad"])
+        let backup = plan(manifest([good, bad], []), phoneSongs: phone, replace: [good.song.id, bad.song.id])
+        XCTAssertEqual(backup.songsToAdd.count, 1)
+        XCTAssertEqual(backup.songsToAdd.first?.id, good.song.id)
+        XCTAssertEqual(backup.songsToAdd.first?.name, "Good")
+        XCTAssertEqual(backup.songsToAdd.first?.metronomeMode, .adaptive)
+        XCTAssertEqual(backup.songsToAdd.first?.countIn, 1)
+        XCTAssertEqual(backup.replacingSongIDs, [good.song.id])
+        XCTAssertEqual(backup.rejected.map(\.name), ["Bad"])
     }
 
     func testAudioAndAnalysesOnlyFromAdmitted() {
@@ -146,16 +162,20 @@ final class BackupImportPlanTests: XCTestCase {
     }
 
     func testNothingImportedOnlyWithNothingEntered() {
-        XCTAssertTrue(BackupImportPlan.nothingImported(songsImported: 0, setlistsImported: 0, settingsImported: false,
-                                                       audioFilesImported: 0))
-        XCTAssertFalse(BackupImportPlan.nothingImported(songsImported: 0, setlistsImported: 0, settingsImported: true,
-                                                        audioFilesImported: 0))
-        XCTAssertFalse(BackupImportPlan.nothingImported(songsImported: 1, setlistsImported: 0, settingsImported: false,
-                                                        audioFilesImported: 0))
-        XCTAssertFalse(BackupImportPlan.nothingImported(songsImported: 0, setlistsImported: 1, settingsImported: false,
-                                                        audioFilesImported: 0))
-        XCTAssertFalse(BackupImportPlan.nothingImported(songsImported: 0, setlistsImported: 0, settingsImported: false,
-                                                        audioFilesImported: 1))
+        func nothing(songs: Int = 0, songsReplaced: Int = 0, shows: Int = 0, showsReplaced: Int = 0,
+                     settings: Bool = false, audio: Int = 0) -> Bool {
+            BackupImportPlan.nothingImported(songsImported: songs, songsReplaced: songsReplaced, setlistsImported: shows,
+                                             setlistsReplaced: showsReplaced, settingsImported: settings,
+                                             audioFilesImported: audio)
+        }
+        XCTAssertTrue(nothing())
+        XCTAssertFalse(nothing(settings: true))
+        XCTAssertFalse(nothing(songs: 1))
+        XCTAssertFalse(nothing(shows: 1))
+        XCTAssertFalse(nothing(audio: 1))
+        // A472 (22/12/2026; mandato A472, par. 2.8 e) — con sole sostituzioni no.
+        XCTAssertFalse(nothing(songsReplaced: 1))
+        XCTAssertFalse(nothing(showsReplaced: 1))
     }
 
     func testRejectedSongWithMoreViolations() throws {
@@ -219,7 +239,9 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(p.rejected.count, 8)
         XCTAssertEqual(p.setlists.count, 0)
         XCTAssertTrue(BackupImportPlan.nothingImported(songsImported: p.songsToAdd.count,
+                                                       songsReplaced: p.replacingSongIDs.count,
                                                        setlistsImported: p.setlists.count,
+                                                       setlistsReplaced: p.replacingSetlistIDs.count,
                                                        settingsImported: false,
                                                        audioFilesImported: p.audioFilenames.count))
     }

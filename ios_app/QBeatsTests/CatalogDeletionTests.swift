@@ -298,8 +298,8 @@ final class CatalogDeletionTests: XCTestCase {
         let m = try fixture()
         XCTAssertEqual(m.songs.map(\.song.name), ["Highway Star", "Alone", "Twice", "One", "Three", "Empty"])
         let plan = BackupImportPlan.make(manifest: m, songIDs: Set(m.songs.map(\.song.id)),
-                                         setlistIDs: Set(m.setlists.map(\.setlist.id)), existingIDs: [],
-                                         dateTag: "2026-12-08")
+                                         setlistIDs: Set(m.setlists.map(\.setlist.id)), replaceSongIDs: [], replaceSetlistIDs: [],
+                                         phoneSongs: [], phoneSetlists: [])
         XCTAssertTrue(plan.rejected.isEmpty)
         XCTAssertTrue(plan.shortenedShows.isEmpty)
         XCTAssertEqual(plan.songsToAdd.map(\.name), ["Highway Star", "Alone", "Twice", "One", "Three", "Empty"])

@@ -36,7 +36,7 @@ final class PortaImportBasiTests: XCTestCase {
     private func one(_ audio: String?, file: String?, phone: Set<String> = [],
                      includeAudio: Bool = true) -> BackupBaseDecision {
         BackupBaseRule.decide(entries: [entry("Song", file: file, audio: audio)], includeAudio: includeAudio,
-                              phoneBaseNames: phone)[0]
+                              phoneBaseNames: phone, replacedBaseNames: [:])[0]
     }
 
     func testA01SimpleNames() {
@@ -87,7 +87,8 @@ final class PortaImportBasiTests: XCTestCase {
         let entries = [entry("Uno", file: "base.wav", audio: "base.wav"),
                        entry("Due", file: "base.wav", audio: "base.wav"),
                        entry("Tre", file: "altra.wav", audio: "altra.wav")]
-        let decisions = BackupBaseRule.decide(entries: entries, includeAudio: true, phoneBaseNames: [])
+        let decisions = BackupBaseRule.decide(entries: entries, includeAudio: true, phoneBaseNames: [],
+                                              replacedBaseNames: [:])
         XCTAssertEqual(decisions, [BackupBaseDecision(filename: nil, refusal: .sameNameTwiceInBackup),
                                    BackupBaseDecision(filename: nil, refusal: .sameNameTwiceInBackup),
                                    BackupBaseDecision(filename: "altra.wav", refusal: nil)])
@@ -115,31 +116,38 @@ final class PortaImportBasiTests: XCTestCase {
         XCTAssertEqual(entering.map(\.backtrackFilename), ["a.wav", nil, nil])
         XCTAssertEqual(entering.map(\.id), songs.map(\.id))
         let analyses = ["a.wav", "b.wav", "c.wav"].map { BacktrackFile(filename: $0) }
-        XCTAssertEqual(BackupBaseRule.backtracks(analyses, enteringSongs: entering).map(\.filename), ["a.wav"])
-        XCTAssertEqual(BackupBaseRule.backtracks(nil, enteringSongs: entering).count, 0)
+        XCTAssertEqual(BackupBaseRule.backtracks(analyses, decisions: decisions, copied: [0]).map(\.filename), ["a.wav"])
+        XCTAssertEqual(BackupBaseRule.backtracks(nil, decisions: decisions, copied: [0]).count, 0)
         // Nessuna copiata: nessun nome, nessuna analisi.
         let none = BackupBaseRule.songs(songs, decisions: decisions, copied: [])
         XCTAssertEqual(none.map(\.backtrackFilename), [nil, nil, nil])
-        XCTAssertEqual(BackupBaseRule.backtracks(analyses, enteringSongs: none).count, 0)
+        XCTAssertEqual(BackupBaseRule.backtracks(analyses, decisions: decisions, copied: []).count, 0)
     }
 
-    func testA09TheRenamedCopyOfASongAlreadyOnThePhoneEntersWithoutTheBase() {
+    /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.1 e 2.5) — prima la canzone gia' sul telefono entrava come copia
+    /// rinominata, con un id nuovo e senza la base. Ora con «Mine» non entra niente; con «Backup» sostituisce quella del
+    /// telefono, e se nomina la stessa base la tiene, senza copiare niente.
+    func testA09ASongAlreadyOnThePhoneNeverBecomesARenamedCopy() {
         let id = UUID()
         let manifest = BackupManifest(exportedAt: Date(timeIntervalSince1970: 0), hasSettings: false,
                                       songs: [entry("Sagra", file: "sagra.wav", audio: "sagra.wav", id: id)],
                                       setlists: [], backtracks: [BacktrackFile(filename: "sagra.wav")])
-        let plan = BackupImportPlan.make(manifest: manifest, songIDs: [id], setlistIDs: [], existingIDs: [id],
-                                         dateTag: "2026-12-13")
-        XCTAssertEqual(plan.songsDuplicated, 1)
-        XCTAssertEqual(plan.songsToAdd[0].backtrackFilename, "sagra.wav", "il piano di prima tiene il nome")
-        // La canzone del telefono ha quella base: la copia rinominata entra senza.
+        let phone = Song(id: id, name: "Sagra vecchia", sections: [portaSection()], countIn: 0,
+                         backtrackFilename: "sagra.wav")
+        let mine = BackupImportPlan.make(manifest: manifest, songIDs: [id], setlistIDs: [], replaceSongIDs: [],
+                                         replaceSetlistIDs: [], phoneSongs: [phone], phoneSetlists: [])
+        XCTAssertEqual(mine.songsToAdd.count, 0)
+        XCTAssertEqual(mine.songCounts, ImportCounts(kept: 1))
+        let plan = BackupImportPlan.make(manifest: manifest, songIDs: [id], setlistIDs: [], replaceSongIDs: [id],
+                                         replaceSetlistIDs: [], phoneSongs: [phone], phoneSetlists: [])
+        XCTAssertEqual(plan.songsToAdd.map(\.id), [id], "col suo id")
+        XCTAssertEqual(plan.songsToAdd.map(\.name), ["Sagra"], "col suo nome")
         let decisions = BackupBaseRule.decide(entries: plan.admittedEntries, includeAudio: true,
-                                              phoneBaseNames: ["sagra.wav"])
-        XCTAssertEqual(decisions, [BackupBaseDecision(filename: nil, refusal: .baseOfAPhoneSong)])
+                                              phoneBaseNames: ["sagra.wav"], replacedBaseNames: plan.replacedBaseNames)
+        XCTAssertEqual(decisions, [BackupBaseDecision(filename: nil, refusal: nil, keptPhoneBase: "sagra.wav")])
         let entering = BackupBaseRule.songs(plan.songsToAdd, decisions: decisions, copied: [])
-        XCTAssertNil(entering[0].backtrackFilename)
-        XCTAssertNotEqual(entering[0].id, id)
-        XCTAssertEqual(BackupBaseRule.backtracks(manifest.backtracks, enteringSongs: entering).count, 0)
+        XCTAssertEqual(entering[0].backtrackFilename, "sagra.wav")
+        XCTAssertEqual(BackupBaseRule.backtracks(manifest.backtracks, decisions: decisions, copied: []).count, 0)
     }
 
     // MARK: i file: una copia fallita lascia la base di prima
@@ -975,7 +983,8 @@ final class PortaImportAccentiTests: XCTestCase {
         let manifest = BackupManifest(exportedAt: Date(timeIntervalSince1970: 0), hasSettings: false, songs: entries,
                                       setlists: [BackupSetlistEntry(setlist: show)])
         let plan = BackupImportPlan.make(manifest: manifest, songIDs: Set(entries.map(\.song.id)),
-                                         setlistIDs: [show.id], existingIDs: [], dateTag: "2026-12-13")
+                                         setlistIDs: [show.id], replaceSongIDs: [], replaceSetlistIDs: [],
+                                         phoneSongs: [], phoneSetlists: [])
         XCTAssertEqual(plan.songsToAdd.map(\.name), ["Base buona"])
         XCTAssertEqual(plan.rejected.map(\.name), ["Accenti 7", "Accenti corti", "Metro 19"])
         XCTAssertEqual(plan.rejected.map(\.line), ["Accents not\u{00A0}valid", "Accents not\u{00A0}valid",
@@ -991,44 +1000,46 @@ final class PortaImportAccentiTests: XCTestCase {
 final class PortaImportFileDaFuoriTests: XCTestCase {
 
     func testE01TheOrderOfTheChecks() {
-        // Tutte le combinazioni: show aperto prima del foglio aperto, foglio aperto prima del Debug, poi la lettura.
-        for inQLive in [false, true] {
-            for roomHasShow in [false, true] {
-                for sheet in [false, true] {
-                    for debug in [false, true] {
-                        let expected: ExternalFileBlock?
-                        if inQLive && roomHasShow {
-                            expected = .showOpen
-                        } else if sheet {
-                            expected = .importSheetOpen
-                        } else if debug {
-                            expected = .debugPageOpen
-                        } else {
-                            expected = nil
-                        }
-                        XCTAssertEqual(ExternalFileDecision.block(inQLive: inQLive, roomHasShow: roomHasShow,
-                                                                  importSheetOpen: sheet, debugPageOpen: debug),
-                                       expected, "\(inQLive) \(roomHasShow) \(sheet) \(debug)")
-                    }
-                }
+        // Tutte le combinazioni: show aperto, poi (A472, par. 2.7) l'editor, poi il foglio aperto, poi il Debug, poi la
+        // lettura.
+        for n in 0..<32 {
+            let inQLive = n & 1 != 0, roomHasShow = n & 2 != 0, editor = n & 4 != 0, sheet = n & 8 != 0, debug = n & 16 != 0
+            let expected: ExternalFileBlock?
+            if inQLive && roomHasShow {
+                expected = .showOpen
+            } else if editor {
+                expected = .editorOpen
+            } else if sheet {
+                expected = .importSheetOpen
+            } else if debug {
+                expected = .debugPageOpen
+            } else {
+                expected = nil
             }
+            XCTAssertEqual(block(inQLive: inQLive, roomHasShow: roomHasShow, editor: editor, sheet: sheet, debug: debug),
+                           expected, "\(inQLive) \(roomHasShow) \(editor) \(sheet) \(debug)")
         }
-        // I tre casi a parole.
-        XCTAssertEqual(ExternalFileDecision.block(inQLive: true, roomHasShow: true, importSheetOpen: true,
-                                                  debugPageOpen: true), .showOpen, "lo show aperto vince su tutto")
-        XCTAssertEqual(ExternalFileDecision.block(inQLive: false, roomHasShow: false, importSheetOpen: true,
-                                                  debugPageOpen: true), .importSheetOpen)
-        XCTAssertNil(ExternalFileDecision.block(inQLive: false, roomHasShow: false, importSheetOpen: false,
-                                                debugPageOpen: false), "niente lo ferma: il file si legge")
+        // I casi a parole.
+        XCTAssertEqual(block(inQLive: true, roomHasShow: true, editor: true, sheet: true, debug: true), .showOpen,
+                       "lo show aperto vince su tutto")
+        XCTAssertEqual(block(editor: true, sheet: true, debug: true), .editorOpen, "l'editor vince sul foglio")
+        XCTAssertEqual(block(sheet: true, debug: true), .importSheetOpen)
+        XCTAssertNil(block(), "niente lo ferma: il file si legge")
         // Fuori da Q-Live nessuno show e' aperto, qualunque cosa dica la stanza; in Q-Live senza runner nemmeno.
-        XCTAssertNil(ExternalFileDecision.block(inQLive: false, roomHasShow: true, importSheetOpen: false,
-                                                debugPageOpen: false))
-        XCTAssertNil(ExternalFileDecision.block(inQLive: true, roomHasShow: false, importSheetOpen: false,
-                                                debugPageOpen: false))
+        XCTAssertNil(block(roomHasShow: true))
+        XCTAssertNil(block(inQLive: true))
+        XCTAssertEqual(ExternalFileBlock.editorOpen.rawValue, "editor-aperto", "la riga di registro")
     }
 
-    func testE02TheThreeCards() {
+    private func block(inQLive: Bool = false, roomHasShow: Bool = false, editor: Bool = false, sheet: Bool = false,
+                       debug: Bool = false) -> ExternalFileBlock? {
+        ExternalFileDecision.block(inQLive: inQLive, roomHasShow: roomHasShow, editorOpen: editor, importSheetOpen: sheet,
+                                   debugPageOpen: debug)
+    }
+
+    func testE02TheFourCards() {
         XCTAssertEqual(ExternalFileDecision.alert(for: .showOpen), .fileShowOpen)
+        XCTAssertEqual(ExternalFileDecision.alert(for: .editorOpen), .fileEditorOpen)
         XCTAssertEqual(ExternalFileDecision.alert(for: .importSheetOpen), .fileBackupOpen)
         XCTAssertNil(ExternalFileDecision.alert(for: .debugPageOpen))
         XCTAssertEqual(ExternalFileDecision.unreadableAlert, .fileUnreadable)
@@ -1036,6 +1047,9 @@ final class PortaImportFileDaFuoriTests: XCTestCase {
         XCTAssertEqual(CatalogAlertKind.fileShowOpen.card,
                        AlertCardContent(icon: .refused, title: "Can't open this file",
                                         message: "End the show in Q-Live first.", buttons: ok))
+        XCTAssertEqual(CatalogAlertKind.fileEditorOpen.card,
+                       AlertCardContent(icon: .refused, title: "Can't open this file",
+                                        message: "Finish editing the song first.", buttons: ok))
         XCTAssertEqual(CatalogAlertKind.fileBackupOpen.card,
                        AlertCardContent(icon: .refused, title: "Can't open this file",
                                         message: "Another backup is already open.", buttons: ok))
@@ -1048,9 +1062,11 @@ final class PortaImportFileDaFuoriTests: XCTestCase {
         XCTAssertEqual(portaUTF8(CatalogText.notABackupMessage),
                        portaUTF8("It\u{0027}s not a Q-BEATS backup, or it\u{0027}s damaged. Nothing changed."))
         XCTAssertEqual(portaUTF8(CatalogText.anotherBackupOpenMessage), portaUTF8("Another backup is already open."))
+        XCTAssertEqual(portaUTF8(CatalogText.finishEditingFirstMessage), portaUTF8("Finish editing the song first."))
         XCTAssertEqual(AlertCardIcon.refused.systemName, "nosign")
-        for kind in [CatalogAlertKind.fileShowOpen, .fileBackupOpen, .fileUnreadable] {
+        for kind in [CatalogAlertKind.fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable] {
             XCTAssertTrue(kind.isImmediate)
+            XCTAssertTrue(kind.isFileNotice)
             XCTAssertEqual(kind.actions, [.ok])
         }
         for kind in [CatalogAlertKind.l1, .l2, .r1, .r2, .s1, .testData, .notDeleted, .deleteConfirm] {
@@ -1095,9 +1111,9 @@ final class PortaImportFileDaFuoriTests: XCTestCase {
     }
 
     @MainActor
-    func testE05TheThreeCardsNeverEnterTheQueue() {
+    func testE05TheFourCardsNeverEnterTheQueue() {
         let queue = CatalogAlertQueue(startupResets: StartupResetNotice())
-        for kind in [CatalogAlertKind.fileShowOpen, .fileBackupOpen, .fileUnreadable] {
+        for kind in [CatalogAlertKind.fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable] {
             queue.enqueue(kind)
         }
         XCTAssertEqual(queue.items.count, 0)
@@ -1286,7 +1302,8 @@ final class PortaImportFileDiProvaTests: XCTestCase {
         let plan = BackupImportPlan.make(manifest: manifest,
                                          songIDs: Set(manifest.songs.map(\.song.id)),
                                          setlistIDs: Set(manifest.setlists.map(\.setlist.id)),
-                                         existingIDs: [], dateTag: "2026-12-13")
+                                         replaceSongIDs: [], replaceSetlistIDs: [],
+                                         phoneSongs: [], phoneSetlists: [])
         XCTAssertEqual(plan.rejected.map(\.name), ["Accenti 7", "Accenti corti", "Metro 19"])
         XCTAssertEqual(plan.rejected.map(\.line), ["Accents not\u{00A0}valid", "Accents not\u{00A0}valid",
                                                    "Meter 19/4 \u{00B7} allowed 1\u{2013}16 beats"])
@@ -1295,7 +1312,8 @@ final class PortaImportFileDiProvaTests: XCTestCase {
         XCTAssertEqual(plan.shortenedShows.map(\.without), ["Without #1 Accenti 7 and 2 more"])
 
         // Le basi: «cartella/base.wav» non e' un nome di file semplice; «prova_a462_base.wav» entra.
-        let decisions = BackupBaseRule.decide(entries: plan.admittedEntries, includeAudio: true, phoneBaseNames: [])
+        let decisions = BackupBaseRule.decide(entries: plan.admittedEntries, includeAudio: true, phoneBaseNames: [],
+                                              replacedBaseNames: [:])
         XCTAssertEqual(decisions, [BackupBaseDecision(filename: nil, refusal: .notASimpleName),
                                    BackupBaseDecision(filename: "prova_a462_base.wav", refusal: nil)])
         let entering = BackupBaseRule.songs(plan.songsToAdd, decisions: decisions, copied: [1])

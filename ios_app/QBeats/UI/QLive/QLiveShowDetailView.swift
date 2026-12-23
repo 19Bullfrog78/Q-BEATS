@@ -102,7 +102,14 @@ import os
 // rispettare `BOX5:68`, e la lista fratello (`QLiveShowsView`) resta indietro: debito
 // PRE-ESISTENTE, non introdotto qui, da aprire in BUGS al prossimo giro doc.
 struct QLiveShowDetailView: View {
-    let setlist: Setlist
+    /// A472 (22/12/2026; mandato A472, par. 2.12) — lo show toccato sulla lista, com'era al tocco.
+    let chosenSetlist: Setlist
+    /// A472 — lo show da mostrare: quello del negozio, se un import l'ha sostituito (`ShowDetailRule`, Models). Si rilegge a
+    /// ogni disegno e, per la porta del pedale, all'atto del pedale. ⚠️ CORRETTO A472 — prima: «let setlist: Setlist», la
+    /// copia presa al tocco.
+    private var setlist: Setlist {
+        ShowDetailRule.current(chosen: chosenSetlist, in: store.setlists)
+    }
     let onBack: () -> Void
 
     /// ⟦PORTA-RIENTRO⟧ ③ — l'UNICO bit da cui dipende la PAROLA del bottone:

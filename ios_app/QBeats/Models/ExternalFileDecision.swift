@@ -13,6 +13,8 @@ import Foundation
 enum ExternalFileBlock: String, Equatable, Sendable {
     /// B1 — c'e' uno show aperto in Q-Live.
     case showOpen = "show-aperto"
+    /// A472 (22/12/2026; mandato A472, par. 2.7; 156 A; CD014 _2, 3.1) — EDIT SONG e' aperto, anche con SECTION sopra.
+    case editorOpen = "editor-aperto"
     /// B2 — il foglio dell'import e' gia' aperto (o un altro file da fuori si sta leggendo).
     case importSheetOpen = "foglio-gia-aperto"
     /// Solo nelle build DEBUG — la pagina del Debug e' aperta (mandato A462, par. 2.9 a).
@@ -24,22 +26,27 @@ enum ExternalFileDecision {
     /// L'ordine dei controlli, prima di leggere il file (D5): (1) show aperto in Q-Live → B1; (2) foglio dell'import
     /// gia' aperto → B2; (3) la pagina del Debug aperta (chi chiama passa falso nelle build senza DEBUG); se nessuno dei
     /// tre, nil: il file si legge, e se non va e' 6.3.
+    /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.7; CD014 _2, 3.1) — i controlli sono quattro: fra lo show e il
+    /// foglio c'e' l'editor di una canzone (`editorOpen`, `SongEditorPresence`). L'editor lavora su una copia e la
+    /// riscrive all'uscita: con una canzone sostituita sotto, la freccia rimetterebbe la vecchia.
     ///
     /// «Show aperto» chiede due segni insieme: la schermata e' Q-Live (`inQLive`, lo stesso segno della fila degli
     /// avvisi) e la stanza ha il runner (`roomHasShow`, `QLiveShowPresence`). Uscire da Q-Live chiude lo show
     /// (UI/AppRootView.swift): fuori da Q-Live nessuno show e' aperto, qualunque cosa dica il secondo segno.
-    static func block(inQLive: Bool, roomHasShow: Bool, importSheetOpen: Bool,
+    static func block(inQLive: Bool, roomHasShow: Bool, editorOpen: Bool, importSheetOpen: Bool,
                       debugPageOpen: Bool) -> ExternalFileBlock? {
         if inQLive && roomHasShow { return .showOpen }
+        if editorOpen { return .editorOpen }
         if importSheetOpen { return .importSheetOpen }
         if debugPageOpen { return .debugPageOpen }
         return nil
     }
 
-    /// La scheda del blocco: B1 o B2; per la pagina del Debug nessuna scheda (la riga sta nel Debug).
+    /// La scheda del blocco: B1, B2 o quella dell'editor (A472); per la pagina del Debug nessuna scheda (la riga sta nel Debug).
     static func alert(for block: ExternalFileBlock) -> CatalogAlertKind? {
         switch block {
         case .showOpen: return .fileShowOpen
+        case .editorOpen: return .fileEditorOpen
         case .importSheetOpen: return .fileBackupOpen
         case .debugPageOpen: return nil
         }

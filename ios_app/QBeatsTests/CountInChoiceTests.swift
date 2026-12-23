@@ -41,8 +41,8 @@ final class CountInChoiceTests: XCTestCase {
         let plan = BackupImportPlan.make(manifest: manifest,
                                          songIDs: Set(manifest.songs.map(\.song.id)),
                                          setlistIDs: [],
-                                         existingIDs: [],
-                                         dateTag: "2026-12-08")
+                                         replaceSongIDs: [], replaceSetlistIDs: [],
+                                         phoneSongs: [], phoneSetlists: [])
         XCTAssertEqual(plan.songsToAdd.map(\.name), ["Count 5", "Count -1"])
         XCTAssertEqual(plan.songsToAdd.map(\.countIn), [5, -1])
         XCTAssertTrue(plan.rejected.isEmpty)

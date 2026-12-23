@@ -60,6 +60,9 @@ enum CatalogText {
     // messaggio di 6.3 sono di CD006 _3, §3 (29/11); B1 e B2 sono di CD011 §3 e §6 (DECISIONI_MAURO_2026-12-12_SERA, par.
     // 1: «151 A», «2. ok»). Il messaggio di B1 e' `endShowFirstMessage`, qui sopra (CD008 _2, A3).
     static let cantOpenFileTitle = "Can't open this file"
+    // A472 (22/12/2026; mandato A472, par. 2.7) — l'editor di una canzone aperto. TESTO CD014 _2, 3.1, firmato da Mauro il
+    // 17/12 (DECISIONI_MAURO_2026-12-17, scelta 156 A).
+    static let finishEditingFirstMessage = "Finish editing the song first."
     // B2 — un secondo backup col foglio dell'import gia' aperto
     static let anotherBackupOpenMessage = "Another backup is already open."
     // 6.3 (B3) — il file non si legge, o non e' un backup
@@ -172,6 +175,7 @@ enum CatalogAlertKind: String, Sendable {
     // A462 (mandato A462, par. 2.6 e 2.8) — il file da fuori che non si apre: tre tipi nuovi della scheda di oggi, nessuna
     // forma nuova. Rispondono a un gesto del musicista: non stanno nella fila, vanno a schermo subito (`isImmediate`).
     case fileShowOpen = "B1"      // uno show e' aperto in Q-Live
+    case fileEditorOpen = "B1-editor"   // A472 (par. 2.7): EDIT SONG e' aperto; si comporta come B1
     case fileBackupOpen = "B2"    // il foglio dell'import e' gia' aperto
     case fileUnreadable = "6.3"   // il file non si legge, o non e' un backup
     // A462 (mandato A462, par. 2.4) — 6.6: impostazioni o pedale tornati di fabbrica. Nella fila, all'avvio, una volta.
@@ -188,9 +192,10 @@ enum CatalogAlertKind: String, Sendable {
 
     /// A462 (mandato A462, par. 2.6; decisione del referee del 13/12, D5) — B1, B2 e 6.3 sono eccezioni alla fila: vanno a
     /// schermo subito, sopra il player, sopra il foglio aperto, sopra Q-Live (`CatalogAlertQueue.showImmediately`).
+    /// A472 (par. 2.7) — anche quella dell'editor aperto, sopra l'editor.
     var isImmediate: Bool {
         switch self {
-        case .fileShowOpen, .fileBackupOpen, .fileUnreadable,
+        case .fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable,
              .restoreConfirm, .restoreFailed, .newLibraryConfirm, .newLibraryReady, .newLibraryFailed: return true
         case .l1, .l2, .r1, .r2, .s1, .testData, .notDeleted, .deleteConfirm,
              .settingsReset, .pedalReset, .settingsAndPedalReset: return false
@@ -198,11 +203,11 @@ enum CatalogAlertKind: String, Sendable {
     }
 
     /// A464 SEGUITO 2 (16/12/2026; seguito 2, 2.2; CD012, C5 e D3; decisione del referee in VERIFICA_REFEREE_CD012) —
-    /// le schede del file da fuori, B1, B2 e 6.3: fra loro una uguale non si rimette e una diversa prende il posto. Ogni
+    /// le schede del file da fuori, B1, B2, 6.3 e quella dell'editor (A472): fra loro una uguale non si rimette e una diversa prende il posto. Ogni
     /// altra scheda «subito» esce solo col tocco di un suo tasto: se ne arriva un'altra la copre, e torna dopo.
     var isFileNotice: Bool {
         switch self {
-        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return true
+        case .fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable: return true
         default: return false
         }
     }
@@ -215,7 +220,7 @@ enum CatalogAlertKind: String, Sendable {
         case .s1: return CatalogText.changesNotSavedTitle
         case .notDeleted: return CatalogText.notDeletedTitle
         case .deleteConfirm: return ""
-        case .fileShowOpen, .fileBackupOpen, .fileUnreadable: return CatalogText.cantOpenFileTitle
+        case .fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable: return CatalogText.cantOpenFileTitle
         case .settingsReset: return CatalogText.settingsResetTitle
         case .pedalReset: return CatalogText.pedalResetTitle
         case .settingsAndPedalReset: return CatalogText.settingsAndPedalResetTitle
@@ -240,6 +245,7 @@ enum CatalogAlertKind: String, Sendable {
         case .notDeleted: return CatalogText.endShowFirstMessage
         case .deleteConfirm: return ""
         case .fileShowOpen: return CatalogText.endShowFirstMessage
+        case .fileEditorOpen: return CatalogText.finishEditingFirstMessage
         case .fileBackupOpen: return CatalogText.anotherBackupOpenMessage
         case .fileUnreadable: return CatalogText.notABackupMessage
         case .settingsReset: return CatalogText.settingsResetMessage
@@ -257,7 +263,8 @@ enum CatalogAlertKind: String, Sendable {
     var icon: AlertCardIcon {
         switch self {
         case .l1, .l2, .s1, .settingsReset, .pedalReset, .settingsAndPedalReset: return .attention
-        case .r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileBackupOpen, .fileUnreadable: return .refused
+        case .r1, .r2, .testData, .notDeleted, .fileShowOpen, .fileEditorOpen, .fileBackupOpen,
+             .fileUnreadable: return .refused
         case .deleteConfirm: return .delete
         // A464 (CD006 _3, §2, «Le icone»; 6.1): la freccia del tempo, il piu', la spunta, il divieto.
         case .restoreConfirm: return .restore
@@ -274,7 +281,7 @@ enum CatalogAlertKind: String, Sendable {
     var actions: [CatalogAlertAction] {
         switch self {
         case .l2, .r1, .r2, .s1, .notDeleted,
-             .fileShowOpen, .fileBackupOpen, .fileUnreadable,
+             .fileShowOpen, .fileEditorOpen, .fileBackupOpen, .fileUnreadable,
              .settingsReset, .pedalReset, .settingsAndPedalReset,
              .restoreFailed, .newLibraryReady, .newLibraryFailed: return [.ok]
         case .l1: return [.restoreFromBackup, .startNewLibrary, .notNow]
@@ -472,6 +479,8 @@ final class CatalogAlertQueue: ObservableObject {
     /// dati; anche B1, B2 e 6.3 coperti da un esito tornano dopo il suo «OK». L'avviso della fila coperto torna dopo, come
     /// prima. Prima di questa correzione la scheda nuova prendeva il posto di qualunque scheda «subito» a schermo, e una
     /// conferma aperta («Restore this backup?») spariva col ripristino in sospeso.
+    /// A472 (22/12/2026; mandato A472, par. 2.7) — la scheda dell'editor aperto (`fileEditorOpen`) segue la regola di B1: in
+    /// questa classe, dove si legge «B1, B2 e 6.3», c'e' anche lei.
     func showImmediately(_ kind: CatalogAlertKind) {
         guard kind.isImmediate else { return }
         if immediate?.kind == kind { return }

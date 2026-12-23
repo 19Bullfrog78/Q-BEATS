@@ -286,7 +286,8 @@ enum CatalogExportPermission: Sendable {
 
 struct CatalogImportOutcome: Sendable {
     let response: CatalogGateResponse
-    let backtracksMerged: Int
+    /// A472 (22/12/2026; mandato A472, par. 2.3) — che cosa e' entrato davvero e che cosa ha sostituito.
+    let report: CatalogImportReport
 }
 
 // MARK: - La lettura e la scrittura dei file
@@ -617,10 +618,11 @@ struct CatalogDiskIO: Sendable {
 
 // MARK: - La classe: la cartella, il caricamento, il cancello, la fila dei salvataggi
 
-/// Il conto delle basi vincitrici del passo dell'import (sul filo principale, come il cambio che lo scrive).
+/// Quello che il passo dell'import ha fatto (sul filo principale, come il cambio che lo scrive).
+/// ⚠️ CORRETTO A472 (22/12/2026) — prima era `CatalogImportMergeCounter`, col solo conto delle basi vincitrici.
 @MainActor
-final class CatalogImportMergeCounter {
-    var count = 0
+final class CatalogImportReportHolder {
+    var report = CatalogImportReport()
 }
 
 /// Sul filo principale (BOX5_QBEATS.md:595: le @Published si assegnano solo li'): la decisione e il cambio della
@@ -1250,28 +1252,16 @@ final class CatalogPersistence {
 
     /// Il passo unico dell'import: canzoni, scalette e basi vincitrici entrano in memoria in un passo solo, con un
     /// salvataggio solo. Il merge delle basi e' quello di BacktrackFile.merged, come prima di A443.
-    func performImport(songs: [Song], setlists: [Setlist],
-                       incomingBacktracks: [BacktrackFile]) async -> CatalogImportOutcome {
-        let merged = CatalogImportMergeCounter()
+    /// A472 (22/12/2026; mandato A472, par. 2.3 e 2.4) — aggiunge le nuove, sostituisce le altre al loro posto e accorcia
+    /// gli show importati (`CatalogImportStep.apply`, pura); con un rifiuto la chiusura non gira e il conto resta vuoto.
+    func performImport(_ request: CatalogImportRequest) async -> CatalogImportOutcome {
+        let holder = CatalogImportReportHolder()
         let change = CatalogChange(gesture: "import", kind: .importStep) { contents in
-            contents.songs.append(contentsOf: songs)
-            contents.setlists.append(contentsOf: setlists)
-            for incoming in incomingBacktracks {
-                let existing = contents.backtracks.first { $0.filename == incoming.filename }
-                let winner = BacktrackFile.merged(existing: existing, incoming: incoming)
-                if winner != existing {
-                    if let index = contents.backtracks.firstIndex(where: { $0.filename == winner.filename }) {
-                        contents.backtracks[index] = winner
-                    } else {
-                        contents.backtracks.append(winner)
-                    }
-                    merged.count += 1
-                }
-            }
+            holder.report = CatalogImportStep.apply(request, to: &contents)
             return .applied
         }
         let response = await perform(change)
-        return CatalogImportOutcome(response: response, backtracksMerged: merged.count)
+        return CatalogImportOutcome(response: response, report: holder.report)
     }
 
     /// L'import, prima di toccare qualunque cosa: aspetta il caricamento; con i dati di prova in memoria, o se la

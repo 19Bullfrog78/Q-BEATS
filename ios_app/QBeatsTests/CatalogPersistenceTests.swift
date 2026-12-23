@@ -1008,7 +1008,7 @@ final class CatalogPersistenceTests: XCTestCase {
         let backtrack = D.analyzedBacktrack("b.mp3")
         let outcome = await catalogTimed("store.performImport", CatalogTestData.timedOutImport) { await store.performImport(songs: songs, setlists: [show], incomingBacktracks: [backtrack]) }
         XCTAssertEqual(outcome.response, .salvato)
-        XCTAssertEqual(outcome.backtracksMerged, 1)
+        XCTAssertEqual(outcome.report.backtracksMerged, 1)
         XCTAssertEqual(disk.saveCount, 1, "un salvataggio solo")
         XCTAssertEqual(memory.contents.songs.count, 3)
         XCTAssertEqual(memory.contents.setlists.count, 2)

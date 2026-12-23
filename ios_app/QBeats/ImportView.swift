@@ -176,8 +176,12 @@ struct ImportView: View {
     // triangolo ambra al posto del segno verde quando non e' entrato niente. Il foglio resta quello di sistema, col
     // carattere di iOS (CD006 §2, regola 8): le righe nuove usano i caratteri di sistema come le vicine, e crescono col
     // testo grande come loro.
+    // A472 (22/12/2026; mandato A472, par. 2.8; CD006 _3, 6.4; CD011 §2.2) — sotto la riga delle canzoni e sotto quella degli
+    // show, quante ne ha sostituite il backup; le basi si chiamano «backing tracks», e sotto quelle entrate ci sono quelle
+    // non entrate, coi nomi delle canzoni. Le parole e quali righe ci sono: `ImportResultLines`.
     @ViewBuilder
     private func resultView(_ result: ImportResult, restored: Bool) -> some View {
+        let lines = result.lines
         VStack(spacing: 24) {
             if result.nothingImported {
                 Image(systemName: "exclamationmark.triangle")
@@ -194,7 +198,7 @@ struct ImportView: View {
                     .font(.headline)
             }
             List {
-                // A445 (3.1) — le canzoni scelte e rimaste fuori: il gruppo, poi per ognuna il nome e la prima
+                // A445 (3.1) — le canzoni fuori misura (A472, par. 2.1 a: scelte o no): il gruppo, poi per ognuna il nome e la prima
                 // violazione (« · +N more» se ce ne sono altre), rientrate.
                 if !result.rejectedSongs.isEmpty {
                     Label {
@@ -206,7 +210,9 @@ struct ImportView: View {
                     }
                     ForEach(Array(result.rejectedSongs.enumerated()), id: \.offset) { _, rejected in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(rejected.name)
+                            // A472 (22/12/2026; mandato A472, par. 2.9) — un nome vuoto o di soli spazi e' «Untitled song».
+                            // ⚠️ CORRETTO A472 — prima: «Text(rejected.name)».
+                            Text(rejected.displayName)
                             // A446 (CD007 _2 §2.5; mandato A446, par. 2.4) — la seconda riga va a capo solo dopo un «·»
                             // (`AdmissibilityWrappedLine`, in UI/QStage/SongListView.swift), col testo grande come prima.
                             AdmissibilityWrappedLine(line: rejected.line)
@@ -249,39 +255,54 @@ struct ImportView: View {
                     "\(result.songsImported) song\(result.songsImported == 1 ? "" : "s") imported",
                     systemImage: "music.note"
                 )
-                if result.songsDuplicated > 0 {
-                    Label(
-                        "\(result.songsDuplicated) duplicate\(result.songsDuplicated == 1 ? "" : "s") (renamed)",
-                        systemImage: "doc.on.doc"
-                    )
-                    .foregroundColor(.orange)
+                if let songsReplaced = lines.songsReplaced {
+                    Label(songsReplaced, systemImage: "arrow.left.arrow.right")
                 }
                 if result.setlistsImported > 0 {
                     Label(
                         "\(result.setlistsImported) show\(result.setlistsImported == 1 ? "" : "s") imported",
                         systemImage: "list.bullet"
                     )
-                    // A445 (3.2) — gli show entrati senza una o piu' canzoni, rientrati, col triangolo ambra.
-                    ForEach(Array(result.shortenedShows.enumerated()), id: \.offset) { _, show in
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(show.headline)
-                                Text(show.without)
-                                    .font(.footnote)
-                                    .foregroundColor(QStageTheme.amber)
-                            }
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle")
+                }
+                if let showsReplaced = lines.showsReplaced {
+                    Label(showsReplaced, systemImage: "arrow.left.arrow.right")
+                }
+                // A445 (3.2) — gli show entrati senza una o piu' canzoni, rientrati, col triangolo ambra.
+                // ⚠️ CORRETTO A472 (par. 2.8 b) — prima stavano dentro «if result.setlistsImported > 0»: si vedono anche
+                // quando gli show sono solo sostituiti, sotto le due righe degli show.
+                ForEach(Array(result.shortenedShows.enumerated()), id: \.offset) { _, show in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(show.headline)
+                            Text(show.without)
+                                .font(.footnote)
                                 .foregroundColor(QStageTheme.amber)
                         }
-                        .padding(.leading, 34)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundColor(QStageTheme.amber)
                     }
+                    .padding(.leading, 34)
                 }
-                if result.audioFilesImported > 0 {
-                    Label(
-                        "\(result.audioFilesImported) audio file\(result.audioFilesImported == 1 ? "" : "s") imported",
-                        systemImage: "waveform"
-                    )
+                // ⚠️ CORRETTO A472 (par. 2.8 c; CD011 §2.2) — prima: «9 audio files imported».
+                if let basesImported = lines.basesImported {
+                    Label(basesImported, systemImage: "waveform")
+                }
+                // A472 (par. 2.8 c) — nella forma degli show accorciati: il triangolo ambra, la riga, i nomi in ambra.
+                // Senza rientro se non e' entrata nessuna base.
+                if let notImported = lines.basesNotImported {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(notImported.title)
+                            Text(notImported.names)
+                                .font(.footnote)
+                                .foregroundColor(QStageTheme.amber)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundColor(QStageTheme.amber)
+                    }
+                    .padding(.leading, notImported.isIndented ? 34 : 0)
                 }
             }
             // A445 (CD006 §6; il foglio, D2) — la lista del risultato cresce con le righe nuove: prima era alta al piu' 200
@@ -303,6 +324,10 @@ struct ImportView: View {
                     importSettings: importSettings,
                     songIDs: selectedSongIDs,
                     setlistIDs: selectedSetlistIDs,
+                    // A472 (22/12/2026; mandato A472, par. 2.1) — la scelta «Mine · Backup» a schermo non c'e' ancora: tutto
+                    // quello che il telefono ha gia' resta com'e' («Mine»).
+                    replaceSongIDs: [],
+                    replaceSetlistIDs: [],
                     includeAudio: includeAudio,
                     store: store
                 )

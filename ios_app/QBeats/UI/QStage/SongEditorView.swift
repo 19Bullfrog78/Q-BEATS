@@ -168,12 +168,19 @@ struct SongEditorView: View {
         .onChange(of: scenePhase) { phase in
             session.sceneChanged(phase)
         }
+        // A472 (22/12/2026; mandato A472, par. 2.7) — il segno «editor aperto», per il file da fuori. Anche al ritorno da
+        // SECTION, e li' e' gia' alzato: niente.
+        .onAppear {
+            session.isInStack = isInStack
+            SongEditorPresence.shared.editorShown(session)
+        }
         // A454 (par. 2.2 e) — un'uscita da EDIT SONG che non e' la freccia ne' SAVE (per esempio il gesto di scorrere
         // indietro, se c'e'): la vista sparisce e la canzone non e' piu' nella pila di Songs. Il controllo si fa al giro
         // dopo sul filo principale, quando la pila e' gia' cambiata. Con una sezione aperta sopra la canzone e' ancora
         // nella pila: non e' un'uscita.
         .onDisappear {
             Task { @MainActor in
+                session.lowerSignIfEditorEnded()   // A472 (par. 2.7): con SECTION aperta sopra il segno resta
                 guard !session.songExitHandled, !isInStack() else { return }
                 session.songExitHandled = true
                 session.otherExit(at: .altraUscitaCanzone)
@@ -211,6 +218,11 @@ final class SongEditorSession: ObservableObject {
     @Published var draft: Song
     /// EDIT SONG e' gia' uscito da un punto che ha deciso da se' (la freccia, SAVE, un'altra uscita).
     var songExitHandled = false
+    /// A472 (22/12/2026; mandato A472, par. 2.7) — la canzone e' ancora nella pila di Songs? Lo stesso controllo della vista
+    /// (`SongEditorView.isInStack`), qui per quando a schermo c'e' SECTION. Nil finche' l'editor non e' andato a schermo.
+    var isInStack: (() -> Bool)?
+    /// A472 — il segno «editor aperto» e' alzato per questa sessione (lo scrive `SongEditorPresence`).
+    fileprivate(set) var hasSign = false
     private var sceneGate = EditorSceneExitGate()
     /// Il campo BPM della sezione aperta (`commitBPM`), registrato da `SectionEditorView` col suo id.
     private var openSectionField: (id: UUID, commit: () -> Void)?
@@ -258,6 +270,25 @@ final class SongEditorSession: ObservableObject {
 
     func unregisterSectionField(id: UUID) {
         if openSectionField?.id == id { openSectionField = nil }
+        // A472 (par. 2.7) — SECTION ha lasciato lo schermo: o si torna in EDIT SONG (la canzone e' nella pila, il segno
+        // resta), o la pila si e' accorciata sotto (la canzone cancellata) e l'editor e' finito. EDIT SONG era gia' fuori
+        // dallo schermo, sotto SECTION, e il suo `onDisappear` puo' non tornare: per questo si guarda anche da qui. Al giro
+        // dopo sul filo principale, quando la pila e' gia' cambiata.
+        Task { @MainActor in self.lowerSignIfEditorEnded() }
+    }
+
+    /// A472 (par. 2.7) — abbassa il segno «editor aperto» se l'editor e' finito: uscito con la freccia, o la canzone non e'
+    /// piu' nella pila. La chiamano solo le viste che hanno appena lasciato lo schermo, mai il tocco sulla freccia: finche'
+    /// l'editor e' a schermo la sua copia e' viva, e il segno resta.
+    func lowerSignIfEditorEnded() {
+        guard songExitHandled || isInStack?() == false else { return }
+        SongEditorPresence.shared.editorEnded(self)
+    }
+
+    /// A472 — la sessione che finisce col segno ancora alzato (la stanza tolta sotto l'editor): il segno e' gia' caduto,
+    /// perche' `SongEditorPresence` non la trattiene; qui solo la riga di registro.
+    deinit {
+        if hasSign { SongEditorPresence.logLowered("sessione-finita") }
     }
 
     /// La scena (par. 2.2 d e 2.3). Alla prima fase fuori da .active di un'uscita: prima il campo BPM della sezione
@@ -291,6 +322,44 @@ final class SongEditorSession: ObservableObject {
 
     private func log(_ line: String) {
         songEditorLogger.notice("\(line, privacy: .public)")
+    }
+}
+
+/// A472 · FASE 1, MANDATO 6, PARTE C, PEZZO B (22/12/2026; mandato A472, par. 2.7) — «l'editor di una canzone e' aperto», in
+/// sola lettura per chi sta fuori da Q-Stage: lo legge `QBeatsApp.externalFileBlock`. Nel modo di `QLiveShowPresence`
+/// (UI/QLive/QLiveSession.swift): un oggetto solo, che tiene la sessione dell'editor senza trattenerla (`weak`): una sessione
+/// che non c'e' piu' non e' un editor aperto. Si alza quando EDIT SONG va a schermo; si abbassa quando l'editor finisce,
+/// comunque finisca (`SongEditorSession.lowerSignIfEditorEnded`, o la fine della sessione). SECTION e' lo stesso editor:
+/// aprirla o tornarne non cambia niente. Una canzone nuova apre lo stesso editor. Solo sul filo principale.
+@MainActor
+final class SongEditorPresence {
+    static let shared = SongEditorPresence()
+
+    private weak var session: SongEditorSession?
+
+    private init() {}
+
+    var isEditorOpen: Bool {
+        session != nil
+    }
+
+    func editorShown(_ session: SongEditorSession) {
+        guard self.session !== session else { return }
+        self.session?.hasSign = false
+        self.session = session
+        session.hasSign = true
+        songEditorLogger.notice("[Q-STAGE][EDITOR-APERTO] segno alzato canzone:\(session.draft.id.uuidString, privacy: .public)")
+    }
+
+    func editorEnded(_ session: SongEditorSession) {
+        guard self.session === session else { return }
+        self.session = nil
+        session.hasSign = false
+        Self.logLowered("editor-finito")
+    }
+
+    nonisolated static func logLowered(_ reason: String) {
+        songEditorLogger.notice("[Q-STAGE][EDITOR-APERTO] segno abbassato (\(reason, privacy: .public))")
     }
 }
 

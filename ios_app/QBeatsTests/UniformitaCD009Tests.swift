@@ -207,8 +207,8 @@ final class UniformitaCD009Tests: XCTestCase {
         let m = try BackupImportPlan.makeManifestDecoder().decode(BackupManifest.self,
                                                                   from: Data(UniformitaFixtures.prova.utf8))
         let plan = BackupImportPlan.make(manifest: m, songIDs: Set(m.songs.map(\.song.id)),
-                                         setlistIDs: Set(m.setlists.map(\.setlist.id)), existingIDs: [],
-                                         dateTag: "2026-12-10")
+                                         setlistIDs: Set(m.setlists.map(\.setlist.id)), replaceSongIDs: [], replaceSetlistIDs: [],
+                                         phoneSongs: [], phoneSetlists: [])
         XCTAssertTrue(plan.rejected.isEmpty, "\(plan.rejected)")
         XCTAssertTrue(plan.shortenedShows.isEmpty)
         XCTAssertEqual(plan.songsToAdd.map(\.name), ["One", "Empty", "", "   ", "Twelve", "Count"])

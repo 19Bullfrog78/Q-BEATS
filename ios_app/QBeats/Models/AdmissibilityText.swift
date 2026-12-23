@@ -73,21 +73,28 @@ enum AdmissibilityText {
     // MARK: 3.2 — lo show che entra senza una canzone
 
     /// «Sagra · 11 of 12 songs»; lo show rimasto senza canzoni, qualunque fosse il totale, «Sagra · no songs» (A446,
-    /// CD007 _2 §2.2).
+    /// CD007 _2 §2.2). A472 (22/12/2026; mandato A472, par. 2.9; CD011, A1): senza nome «Untitled show · 11 of 12 songs».
     static func showShortened(name: String, remaining: Int, original: Int) -> String {
-        remaining == 0 ? "\(name) \(dot) \(noSongs)" : "\(name) \(dot) \(remaining) of \(original) songs"
+        let shown = CatalogDeletion.showName(name)
+        return remaining == 0 ? "\(shown) \(dot) \(noSongs)" : "\(shown) \(dot) \(remaining) of \(original) songs"
     }
 
     /// «Without #5 Highway Star» · «Without #5 Highway Star, #9 Odd Song» · «Without #5 Highway Star and 2 more».
     /// `removed`: le canzoni tolte, in ordine, con la posizione nello show del backup (contata da 1).
+    /// A472 (par. 2.9; CD011, A1) — di una canzone senza nome (vuoto, di soli spazi, o che nel backup non c'e') solo il
+    /// posto, senza spazi in piu': «Without #5» · «Without #5, #9 Odd Song» · «Without #5 and 2 more».
     static func showWithout(_ removed: [(position: Int, name: String)]) -> String {
         guard let first = removed.first else { return "" }
-        let one = "#\(first.position) \(first.name)"
+        let one = place(first)
         switch removed.count {
         case 1: return "Without \(one)"
-        case 2: return "Without \(one), #\(removed[1].position) \(removed[1].name)"
+        case 2: return "Without \(one), \(place(removed[1]))"
         default: return "Without \(one) and \(removed.count - 1) more"
         }
+    }
+
+    private static func place(_ removed: (position: Int, name: String)) -> String {
+        SectionNameDecision.isBlank(removed.name) ? "#\(removed.position)" : "#\(removed.position) \(removed.name)"
     }
 
     // MARK: 133 — la testata del risultato quando non entra niente

@@ -392,9 +392,8 @@ final class QBeatsStore: ObservableObject {
     }
 
     /// Il passo unico dell'import: canzoni, scalette e basi vincitrici in un passo solo, con un salvataggio solo.
-    func importCatalog(songs: [Song], setlists: [Setlist],
-                       incomingBacktracks: [BacktrackFile]) async -> CatalogImportOutcome {
-        await persistence.performImport(songs: songs, setlists: setlists, incomingBacktracks: incomingBacktracks)
+    func importCatalog(_ request: CatalogImportRequest) async -> CatalogImportOutcome {
+        await persistence.performImport(request)
     }
 
     /// L'export: aspetta il caricamento; con i dati di prova in memoria o con la scrittura niente si rifiuta.
@@ -635,6 +634,9 @@ final class QBeatsStore: ObservableObject {
                     importSettings: false,
                     songIDs: Set(pending.manifest.songs.map(\.song.id)),
                     setlistIDs: Set(pending.manifest.setlists.map(\.setlist.id)),
+                    // A472 (22/12/2026; mandato A472, par. 2.1): la libreria e' vuota, non c'e' niente da sostituire.
+                    replaceSongIDs: [],
+                    replaceSetlistIDs: [],
                     includeAudio: true,
                     store: self)
                 os_log("[Q-BEATS][STRADE] ripristino fatto canzoni:%d show:%d basi:%d non-salvato:%d", log: .default,

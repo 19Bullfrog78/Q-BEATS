@@ -63,6 +63,8 @@ struct QBeatsApp: App {
                 // Debug. Poi la lettura: se non va → 6.3. B1, B2 e 6.3 vanno a schermo subito, sopra il player, sopra il
                 // foglio e sopra Q-Live (`CatalogAlertQueue.showImmediately`); il foglio aperto sotto B2 non cambia (il
                 // manifesto non si tocca). Niente qui ferma il click.
+                // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.7) — i controlli sono quattro: fra (1) e (2) c'e'
+                // l'editor di una canzone aperto → «Finish editing the song first.», a schermo subito come B1.
                 .onOpenURL { url in
                     guard url.pathExtension.lowercased() == "qbeats" else {
                         os_log("[QBeatsApp] onOpenURL: ignorato, non finisce in .qbeats: %{public}@",
@@ -167,6 +169,9 @@ struct QBeatsApp: App {
     /// foglio dell'import e' aperto (`ImportSheetPresence`; `countingAFileBeingRead`: conta anche un altro file da fuori
     /// che si sta leggendo, che aprirebbe il foglio fra un attimo), e, solo nelle build DEBUG, la pagina del Debug e'
     /// aperta. Sul filo principale.
+    /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.7) — i segni sono uno di piu': l'editor di una canzone e' aperto
+    /// (`SongEditorPresence`, UI/QStage/SongEditorView.swift), anche con SECTION sopra. Si legge prima di leggere il file
+    /// e di nuovo dopo, come gli altri.
     @MainActor
     private func externalFileBlock(countingAFileBeingRead: Bool) -> ExternalFileBlock? {
         #if DEBUG
@@ -185,11 +190,12 @@ struct QBeatsApp: App {
             restoreRunning: restore.runningDir != nil)
         return ExternalFileDecision.block(inQLive: QBeatsStore.shared.alerts.isInQLive,
                                           roomHasShow: QLiveShowPresence.shared.isShowOpen,
+                                          editorOpen: SongEditorPresence.shared.isEditorOpen,
                                           importSheetOpen: sheetOpen,
                                           debugPageOpen: debugPageOpen)
     }
 
-    /// A462 — il file da fuori non si apre: la riga di registro, e la scheda (B1 o B2) a schermo subito; per la pagina
+    /// A462 — il file da fuori non si apre: la riga di registro, e la scheda (B1, B2 o, A472, quella dell'editor) a schermo subito; per la pagina
     /// del Debug nessuna scheda, la riga compare nel Debug (par. 2.9 a). Sul filo principale.
     @MainActor
     private func refuseExternalFile(_ block: ExternalFileBlock) {

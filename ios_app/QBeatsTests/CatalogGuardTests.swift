@@ -136,7 +136,7 @@ final class CatalogGuardTests: XCTestCase {
                                             incomingBacktracks: [CatalogTestData.analyzedBacktrack("b.mp3")])
         }
         XCTAssertEqual(imported.response, .rifiutato(.datiDiProva))
-        XCTAssertEqual(imported.backtracksMerged, 0)
+        XCTAssertEqual(imported.report.backtracksMerged, 0)
         expected.append("import:dati-di-prova")
         XCTAssertEqual(memoryBytes(scene.memory.contents), memoryBefore, "la memoria non cambia")
         XCTAssertEqual(diskBytes(scene.folder), filesBefore, "i tre file hanno i byte di prima")
