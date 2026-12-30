@@ -44,8 +44,15 @@ struct BackupMoment: Equatable, Sendable {
     /// sistema, ventiquattro ore, due cifre sempre: uguale su ogni telefono.
     var text: String {
         let c = components
-        return "\(c.day) \(Self.shortMonths[c.month - 1]) \(c.year) · "
+        return "\(day) · "
             + "\(Self.two(c.hour)):\(Self.two(c.minute)):\(Self.two(c.second))"
+    }
+
+    /// A476 (30/12/2026; mandato A476, par. 4.7 b; VERIFICA_REFEREE_CD025-7, par. 3, punto 3) — solo il giorno, «28 Dec 2026»:
+    /// la data di uno show in «Versions».
+    var day: String {
+        let c = components
+        return "\(c.day) \(Self.shortMonths[c.month - 1]) \(c.year)"
     }
 
     /// Per la voce: «17 December 2026, 21:40 and 5 seconds» (CD019 §4); «1 second» al singolare, «0 seconds» si dice.

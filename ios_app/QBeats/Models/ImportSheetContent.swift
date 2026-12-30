@@ -44,12 +44,14 @@ struct ImportSheetChoices: Equatable, Sendable {
 }
 
 /// Le voci del backup, ognuna nel suo caso, nell'ordine del backup.
-private struct ImportSheetCases {
+/// A476 (30/12/2026; mandato A476, par. 4) — non piu' privato: lo leggono anche le pagine nuove (`ImportPages`). Accanto a ogni
+/// diversa c'e' la voce del telefono, quella che da' il piano (`.different`).
+struct ImportSheetCases {
     var outOfRange: [(song: Song, rejected: ImportRejectedSong)] = []
-    var differentSongs: [BackupSongEntry] = []
+    var differentSongs: [(entry: BackupSongEntry, onPhone: Song)] = []
     var newSongs: [BackupSongEntry] = []
     var sameSongs = 0
-    var differentShows: [Setlist] = []
+    var differentShows: [(show: Setlist, onPhone: Setlist)] = []
     var newShows: [Setlist] = []
     var sameShows = 0
     /// Il manifesto nomina l'audio di almeno una canzone, qualunque caso abbia (mandato A475, par. 2.1).
@@ -62,7 +64,7 @@ private struct ImportSheetCases {
             switch BackupImportPlan.songCase(entry.song, onPhone: phoneSongsByID[entry.song.id] ?? []) {
             case .outOfRange(let rejected): outOfRange.append((song: entry.song, rejected: rejected))
             case .admitted(.same): sameSongs += 1
-            case .admitted(.different): differentSongs.append(entry)
+            case .admitted(.different(let phoneSong)): differentSongs.append((entry: entry, onPhone: phoneSong))
             case .admitted(.new): newSongs.append(entry)
             }
         }
@@ -71,7 +73,7 @@ private struct ImportSheetCases {
             let show = entry.setlist
             switch BackupImportPlan.setlistCase(show, onPhone: phoneSetlistsByID[show.id] ?? []) {
             case .same: sameShows += 1
-            case .different: differentShows.append(show)
+            case .different(let phoneShow): differentShows.append((show: show, onPhone: phoneShow))
             case .new: newShows.append(show)
             }
         }
@@ -85,13 +87,24 @@ private struct ImportSheetCases {
     /// La levetta «Include audio»: il manifesto nomina l'audio di una canzone nuova o diversa. Vale il manifesto e non il
     /// file: se il file manca, la levetta c'e' e la scheda dice «Without backing track».
     var offersAudio: Bool {
-        (newSongs + differentSongs).contains { $0.audioFilename != nil }
+        (newSongs + differentSongs.map { $0.entry }).contains { $0.audioFilename != nil }
     }
 
     /// Tutto quello che c'e' nel backup e' gia' sul telefono, uguale (par. 3.9).
     var isAllSame: Bool {
         outOfRange.isEmpty && differentSongs.isEmpty && newSongs.isEmpty && differentShows.isEmpty && newShows.isEmpty
             && sameSongs + sameShows > 0
+    }
+
+    /// Le scelte che valgono (`ImportSheetContent.effectiveChoices`). A476: prima stava dentro `ImportSheetContent.make`; la
+    /// chiamano il foglio di oggi e le pagine nuove.
+    func effectiveChoices(_ choices: ImportSheetChoices, hasSettings: Bool) -> ImportSheetChoices {
+        ImportSheetChoices(songIDs: choices.songIDs.intersection(newSongs.map(\.song.id)),
+                           setlistIDs: choices.setlistIDs.intersection(newShows.map(\.id)),
+                           replaceSongIDs: choices.replaceSongIDs.intersection(differentSongs.map { $0.entry.song.id }),
+                           replaceSetlistIDs: choices.replaceSetlistIDs.intersection(differentShows.map { $0.show.id }),
+                           includeAudio: offersAudio ? choices.includeAudio : carriesAudio,
+                           importSettings: choices.importSettings && hasSettings)
     }
 }
 
@@ -179,14 +192,7 @@ struct ImportSheetContent: Equatable, Sendable {
     static func make(manifest: BackupManifest, phoneSongs: [Song], phoneSetlists: [Setlist],
                      choices: ImportSheetChoices, backupBaseFiles: Set<String>) -> ImportSheetContent {
         let cases = ImportSheetCases(manifest: manifest, phoneSongs: phoneSongs, phoneSetlists: phoneSetlists)
-        let newSongIDs = cases.newSongs.map(\.song.id), newShowIDs = cases.newShows.map(\.id)
-        let differentSongIDs = cases.differentSongs.map(\.song.id), differentShowIDs = cases.differentShows.map(\.id)
-        let effective = ImportSheetChoices(songIDs: choices.songIDs.intersection(newSongIDs),
-                                           setlistIDs: choices.setlistIDs.intersection(newShowIDs),
-                                           replaceSongIDs: choices.replaceSongIDs.intersection(differentSongIDs),
-                                           replaceSetlistIDs: choices.replaceSetlistIDs.intersection(differentShowIDs),
-                                           includeAudio: cases.offersAudio ? choices.includeAudio : cases.carriesAudio,
-                                           importSettings: choices.importSettings && manifest.hasSettings)
+        let effective = cases.effectiveChoices(choices, hasSettings: manifest.hasSettings)
         let plan = BackupImportPlan.make(manifest: manifest, songIDs: effective.songIDs, setlistIDs: effective.setlistIDs,
                                          replaceSongIDs: effective.replaceSongIDs,
                                          replaceSetlistIDs: effective.replaceSetlistIDs,
@@ -197,9 +203,7 @@ struct ImportSheetContent: Equatable, Sendable {
 
         /// «Sagra will be without it»: gli show che entrano e la nominano, se il telefono non ha e non avra' la canzone.
         func missingFrom(_ id: UUID) -> [Notice] {
-            guard !plan.phoneSongIDsAfter.contains(id) else { return [] }
-            let names = plan.setlistsToImport.filter { $0.songIDs.contains(id) }.map(\.name)
-            guard let line = ImportSheetText.willBeWithout(showNames: names) else { return [] }
+            guard let line = ImportSheetText.willBeWithout(showNames: showNamesWithout(id, plan: plan)) else { return [] }
             return [.cut(name: line.name, tail: line.tail)]
         }
 
@@ -232,7 +236,7 @@ struct ImportSheetContent: Equatable, Sendable {
         let songs = Part(
             different: different(title: ImportSheetText.songsHere, replaced: effective.replaceSongIDs,
                                  cards: cases.differentSongs.map {
-                                     songCard($0, isChosen: effective.replaceSongIDs.contains($0.song.id))
+                                     songCard($0.entry, isChosen: effective.replaceSongIDs.contains($0.entry.song.id))
                                  }),
             same: same(cases.sameSongs, underHeader: !cases.differentSongs.isEmpty, alone: ImportSheetText.sameSongs),
             new: new(title: ImportSheetText.newSongs, selected: effective.songIDs,
@@ -240,7 +244,7 @@ struct ImportSheetContent: Equatable, Sendable {
         let shows = Part(
             different: different(title: ImportSheetText.showsHere, replaced: effective.replaceSetlistIDs,
                                  cards: cases.differentShows.map {
-                                     showCard($0, isChosen: effective.replaceSetlistIDs.contains($0.id))
+                                     showCard($0.show, isChosen: effective.replaceSetlistIDs.contains($0.show.id))
                                  }),
             same: same(cases.sameShows, underHeader: !cases.differentShows.isEmpty, alone: ImportSheetText.sameShows),
             new: new(title: ImportSheetText.newShows, selected: effective.setlistIDs,
@@ -257,11 +261,24 @@ struct ImportSheetContent: Equatable, Sendable {
             songs: songs,
             shows: shows,
             keepOrReplaceUnder: songs.different != nil ? .songs : (shows.different != nil ? .shows : nil),
-            isImportOn: !plan.songsToAdd.isEmpty || !plan.setlistsToImport.isEmpty || effective.importSettings,
+            isImportOn: importIsOn(plan: plan, effective: effective),
             effectiveChoices: effective)
     }
 
     // MARK: I pezzi
+
+    /// «Import» acceso: entra almeno una canzone o uno show, o le impostazioni. A476: prima stava dentro `make`; la chiamano
+    /// il foglio di oggi e le pagine nuove (`ImportPages`).
+    static func importIsOn(plan: BackupImportPlan, effective: ImportSheetChoices) -> Bool {
+        !plan.songsToAdd.isEmpty || !plan.setlistsToImport.isEmpty || effective.importSettings
+    }
+
+    /// I nomi degli show che entrano e nominano questa canzone, se il telefono non ce l'ha e non ce l'avra'. A476: prima stava
+    /// dentro `make`; la chiamano il foglio di oggi e le pagine nuove.
+    static func showNamesWithout(_ id: UUID, plan: BackupImportPlan) -> [String] {
+        guard !plan.phoneSongIDsAfter.contains(id) else { return [] }
+        return plan.setlistsToImport.filter { $0.songIDs.contains(id) }.map(\.name)
+    }
 
     /// Le canzoni che entrano e restano senza base (par. 3.8; CD013 _3 2.1; CD014 _2 §3.2), nell'ordine del backup. Non chi
     /// tiene la base del telefono (157 A). La base arriva se la regola la fa entrare e il suo file c'e' nel backup. Se non
@@ -272,15 +289,38 @@ struct ImportSheetContent: Equatable, Sendable {
     /// falliscono si sanno solo dopo; una sostituita che nel backup non nomina nessuna base si dice solo prima.
     static func songsLosingBase(plan: BackupImportPlan, includeAudio: Bool, phoneSongs: [Song],
                                 backupBaseFiles: Set<String>) -> [Song] {
-        let decisions = BackupBaseRule.decide(entries: plan.admittedEntries, includeAudio: includeAudio,
-                                              phoneBaseNames: Set(phoneSongs.compactMap(\.backtrackFilename)),
-                                              replacedBaseNames: plan.replacedBaseNames)
-        return zip(plan.songsToAdd, decisions).compactMap { song, decision -> Song? in
-            guard decision.keptPhoneBase == nil else { return nil }
-            if let filename = decision.filename, backupBaseFiles.contains(filename) { return nil }
+        bases(entering: plan.admittedEntries, includeAudio: includeAudio,
+              phoneBaseNames: Set(phoneSongs.compactMap(\.backtrackFilename)), replacedBaseNames: plan.replacedBaseNames,
+              backupBaseFiles: backupBaseFiles).losing
+    }
+
+    /// Che cosa succede alle basi delle voci che entrano.
+    struct Bases {
+        /// Le canzoni che restano senza base (`songsLosingBase`).
+        var losing: [Song] = []
+        /// Quelle la cui base arriva dal backup: la regola le da' un nome, e il file c'e'.
+        var arriving: [Song] = []
+    }
+
+    /// A476 (30/12/2026; mandato A476, par. 4.7) — il pezzo di `songsLosingBase` che lavora sulle voci che entrano, tirato
+    /// fuori: `ImportPages` lo chiama anche per una diversa su «This device», come se fosse su «Backup». `replacedBaseNames`:
+    /// la base che ha adesso la canzone del telefono, per ogni voce che entra e la sostituisce; gli id che non entrano non
+    /// contano.
+    static func bases(entering entries: [BackupSongEntry], includeAudio: Bool, phoneBaseNames: Set<String>,
+                      replacedBaseNames: [UUID: String], backupBaseFiles: Set<String>) -> Bases {
+        let decisions = BackupBaseRule.decide(entries: entries, includeAudio: includeAudio, phoneBaseNames: phoneBaseNames,
+                                              replacedBaseNames: replacedBaseNames)
+        var out = Bases()
+        for (entry, decision) in zip(entries, decisions) where decision.keptPhoneBase == nil {
+            let song = entry.song
+            if let filename = decision.filename, backupBaseFiles.contains(filename) {
+                out.arriving.append(song)
+                continue
+            }
             let isAskedFor = includeAudio && song.backtrackFilename != nil
-            return isAskedFor || plan.replacedBaseNames[song.id] != nil ? song : nil
+            if isAskedFor || replacedBaseNames[song.id] != nil { out.losing.append(song) }
         }
+        return out
     }
 
     private static func different(title: (Int) -> String, replaced: Set<UUID>, cards: [Card]) -> Different? {

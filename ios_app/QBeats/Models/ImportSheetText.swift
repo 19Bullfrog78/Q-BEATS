@@ -111,7 +111,7 @@ enum ImportSheetText {
     static func basesImported(_ count: Int) -> String { "\(bases(count)) imported" }
     static func basesNotImported(_ count: Int) -> String { "\(bases(count)) not imported" }
 
-    private static func bases(_ count: Int) -> String {
+    static func bases(_ count: Int) -> String {
         count == 1 ? "1 backing track" : "\(count) backing tracks"
     }
 
