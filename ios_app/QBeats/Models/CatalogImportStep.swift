@@ -31,6 +31,8 @@ struct CatalogImportReport: Equatable, Sendable {
     var setlistsReplaced: [UUID] = []
     /// Solo gli show entrati a cui manca qualche canzone, nell'ordine del backup.
     var shortenedShows: [ImportShortenedShow] = []
+    /// A476 (30/12/2026; mandato A476, par. 5.1) — lo stesso dato per id dello show: com'e' quello che c'e' adesso.
+    var shortenedByID: [UUID: ImportShortenedShow] = [:]
     var backtracksMerged = 0
 
     /// Le canzoni entrate, nuove o sostituite.
@@ -69,6 +71,7 @@ enum CatalogImportStep {
             case .notEntered: continue
             }
             if let shortened = trimmed.shortened { report.shortenedShows.append(shortened) }
+            report.shortenedByID[show.id] = trimmed.shortened
         }
 
         // Le analisi: il merge e' quello di BacktrackFile.merged, come prima di A472. La base di una canzone che alla fine

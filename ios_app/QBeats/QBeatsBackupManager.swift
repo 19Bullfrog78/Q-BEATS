@@ -39,6 +39,9 @@ struct ImportResult: Sendable {
     var rejectedSongs: [ImportRejectedSong] = []
     /// A445 (par. 2.4) — gli show scelti accorciati (3.2), solo quelli toccati. A472: dal passo unico.
     var shortenedShows: [ImportShortenedShow] = []
+    /// A476 (30/12/2026; mandato A476, par. 5.1) — le canzoni e gli show importati, sostituiti e tenuti, per le pagine del
+    /// risultato (`ImportResultPages`). Senza valore di partenza, come i conti.
+    var items: ImportResultItems
 
     /// A475 (28/12/2026; mandato A475, par. 2.4) — la testata e le righe del risultato (Models/ImportResultRows.swift).
     /// `isRestore`: l'import di «Restore this backup?».
@@ -710,7 +713,8 @@ enum QBeatsBackupManager {
             songsWithBaseNotImported: songsWithBaseNotImported,
             notSavedToDevice: notSavedToDevice,
             rejectedSongs: plan.rejected,
-            shortenedShows: report.shortenedShows
+            shortenedShows: report.shortenedShows,
+            items: ImportResultItems.make(plan: plan, report: report)
         )
     }
 
