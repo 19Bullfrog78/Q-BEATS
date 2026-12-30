@@ -161,23 +161,6 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(lone.incomingBacktracks.map(\.filename), [])
     }
 
-    func testNothingImportedOnlyWithNothingEntered() {
-        func nothing(songs: Int = 0, songsReplaced: Int = 0, shows: Int = 0, showsReplaced: Int = 0,
-                     settings: Bool = false, audio: Int = 0) -> Bool {
-            BackupImportPlan.nothingImported(songsImported: songs, songsReplaced: songsReplaced, setlistsImported: shows,
-                                             setlistsReplaced: showsReplaced, settingsImported: settings,
-                                             audioFilesImported: audio)
-        }
-        XCTAssertTrue(nothing())
-        XCTAssertFalse(nothing(settings: true))
-        XCTAssertFalse(nothing(songs: 1))
-        XCTAssertFalse(nothing(shows: 1))
-        XCTAssertFalse(nothing(audio: 1))
-        // A472 (22/12/2026; mandato A472, par. 2.8 e) — con sole sostituzioni no.
-        XCTAssertFalse(nothing(songsReplaced: 1))
-        XCTAssertFalse(nothing(showsReplaced: 1))
-    }
-
     func testRejectedSongWithMoreViolations() throws {
         let two = entry("Two Problems", [sec(bpm: 640, bpb: 19)])
         let p = plan(manifest([two], []))
@@ -238,12 +221,15 @@ final class BackupImportPlanTests: XCTestCase {
         XCTAssertEqual(p.songsToAdd.count, 0)
         XCTAssertEqual(p.rejected.count, 8)
         XCTAssertEqual(p.setlists.count, 0)
-        XCTAssertTrue(BackupImportPlan.nothingImported(songsImported: p.songsToAdd.count,
-                                                       songsReplaced: p.replacingSongIDs.count,
-                                                       setlistsImported: p.setlists.count,
-                                                       setlistsReplaced: p.replacingSetlistIDs.count,
-                                                       settingsImported: false,
-                                                       audioFilesImported: p.audioFilenames.count))
+        // A475 (28/12/2026; mandato A475, par. 4.2) — la testata del risultato. Prima: «BackupImportPlan.nothingImported».
+        let result = ImportResultSummary(isRestore: false, notSavedToDevice: false, rejectedSongs: p.rejected,
+                                         shortenedShows: p.shortenedShows, songsWithBaseNotImported: [], settingsLine: nil,
+                                         songsImported: p.songCounts.new, songsReplaced: p.songCounts.replaced,
+                                         songsKept: p.songCounts.kept, songsSame: p.songCounts.same,
+                                         showsImported: p.setlistCounts.new, showsReplaced: p.setlistCounts.replaced,
+                                         showsKept: p.setlistCounts.kept, showsSame: p.setlistCounts.same,
+                                         basesImported: p.audioFilenames.count)
+        XCTAssertEqual(result.heading, .nothingImported)
     }
 
     func testFixturePerLaBuildDiOggi() throws {

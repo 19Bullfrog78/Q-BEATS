@@ -96,4 +96,7 @@ struct AlertCardContent: Equatable, Sendable {
     let title: String
     let message: String?
     let buttons: [AlertCardButton]
+    /// A474 (28/12/2026; mandato A474, par. 2.4) — il messaggio da dire a voce, quando non e' quello
+    /// scritto: solo «Restore this backup?». nil per tutti gli altri avvisi: la voce legge il messaggio a schermo.
+    var spokenMessage: String? = nil
 }

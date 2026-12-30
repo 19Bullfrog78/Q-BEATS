@@ -125,8 +125,9 @@ final class PortaImportBasiTests: XCTestCase {
     }
 
     /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.1 e 2.5) — prima la canzone gia' sul telefono entrava come copia
-    /// rinominata, con un id nuovo e senza la base. Ora con «Mine» non entra niente; con «Backup» sostituisce quella del
+    /// rinominata, con un id nuovo e senza la base. Ora con «Keep» non entra niente; con «Replace» sostituisce quella del
     /// telefono, e se nomina la stessa base la tiene, senza copiare niente.
+    /// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima: «con «Mine»» e «con «Backup»».
     func testA09ASongAlreadyOnThePhoneNeverBecomesARenamedCopy() {
         let id = UUID()
         let manifest = BackupManifest(exportedAt: Date(timeIntervalSince1970: 0), hasSettings: false,

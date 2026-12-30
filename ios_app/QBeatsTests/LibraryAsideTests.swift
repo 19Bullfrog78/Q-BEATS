@@ -254,11 +254,14 @@ final class LibraryAsideTests: XCTestCase {
         func titles(_ card: AlertCardContent) -> [String] { card.buttons.map { $0.title + " " + $0.role.rawValue } }
         XCTAssertEqual(titles(CatalogAlertKind.l1.card),
                        ["Restore from backup normal", "Start new library normal", "Not now safe"])
-        let prompt = LibraryRestorePrompt(id: UUID(), songs: 48, shows: 6)
+        // ⚠️ CORRETTO A474 (28/12/2026; mandato A474, par. 2.4) — la conferma dice anche il giorno e l'ora
+        // del backup, e il nome se c'e'; prima il messaggio era la sola riga dei conti.
+        let moment = BackupMoment(date: Date(timeIntervalSince1970: 1_797_331_325), timeZone: TimeZone(secondsFromGMT: 0)!)
+        let prompt = LibraryRestorePrompt(id: UUID(), name: nil, moment: moment, songs: 48, shows: 6)
         let restore = CatalogAlertItem(id: UUID(), kind: .restoreConfirm, restore: prompt)
         XCTAssertEqual(restore.card.title, "Restore this backup?")
         XCTAssertEqual(restore.card.message,
-                       "48 songs, 6 shows. Your unreadable library is set aside, not deleted.")
+                       "15 Dec 2026 \u{00B7} 10:42:05\n48 songs, 6 shows. Your unreadable library is set aside, not deleted.")
         XCTAssertEqual(titles(restore.card), ["Restore normal", "Cancel safe"])
         XCTAssertEqual(restore.card.icon, .restore)
         XCTAssertEqual(CatalogText.restoreConfirmMessage(songs: 1, shows: 1),
@@ -300,7 +303,8 @@ final class LibraryAsideTests: XCTestCase {
     func testA12_LaConfermaDelRipristinoASchermoSubito() {
         let alerts = CatalogAlertQueue()
         alerts.setImportSheetOpen(true)
-        alerts.showRestoreConfirm(LibraryRestorePrompt(id: UUID(), songs: 2, shows: 1))
+        let moment = BackupMoment(date: Date(timeIntervalSince1970: 1_797_331_325), timeZone: TimeZone(secondsFromGMT: 0)!)
+        alerts.showRestoreConfirm(LibraryRestorePrompt(id: UUID(), name: nil, moment: moment, songs: 2, shows: 1))
         XCTAssertEqual(alerts.visible?.kind, .restoreConfirm, "anche col foglio dell'import aperto")
         if let id = alerts.visible?.id { alerts.confirm(id) }
         XCTAssertNil(alerts.visible)

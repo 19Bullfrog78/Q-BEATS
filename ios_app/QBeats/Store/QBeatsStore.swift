@@ -45,6 +45,10 @@ final class QBeatsStore: ObservableObject {
     /// lo leggono gli schermi vuoti di Q-Stage e di Q-Live. Falso prima della fine del caricamento.
     @Published private(set) var isLibraryNotLoaded = false
 
+    /// A475 (28/12/2026; mandato A475, par. 2.2) — la scrittura permessa, com'e' a caricamento finito; nil finche' il primo
+    /// caricamento non e' finito. La legge il foglio dell'import, per `ImportSheetGate`.
+    @Published private(set) var catalogWriteMode: CatalogWriteMode? = nil
+
     private lazy var persistence: CatalogPersistence = CatalogPersistence(
         folderProvider: { QBeatsStore.resolveBaseURL() },
         io: QBeatsStore.catalogIO,
@@ -65,6 +69,7 @@ final class QBeatsStore: ObservableObject {
         stateChanged: { [unowned self] mode in
             let notLoaded = mode == .niente
             if self.isLibraryNotLoaded != notLoaded { self.isLibraryNotLoaded = notLoaded }
+            if self.catalogWriteMode != mode { self.catalogWriteMode = mode }
         })
 
     /// A464 (mandato A464, par. 2.9) — l'accesso al disco del catalogo. Nelle build DEBUG porta i due guasti a comando del
@@ -598,8 +603,9 @@ final class QBeatsStore: ObservableObject {
         session.pending = LibraryRestoreSession.Pending(id: id, manifest: manifest, origin: origin)
         os_log("[Q-BEATS][STRADE] conferma del ripristino da:%{public}@ canzoni:%d show:%d", log: .default,
                type: .default, origin.rawValue, manifest.songs.count, manifest.setlists.count)
-        alerts.showRestoreConfirm(LibraryRestorePrompt(id: id, songs: manifest.songs.count,
-                                                       shows: manifest.setlists.count))
+        // A474 (28/12/2026; mandato A474, par. 2.4) — la conferma dice anche quale backup: il nome,
+        // se c'e', e il giorno e l'ora.
+        alerts.showRestoreConfirm(LibraryRestorePrompt(id: id, manifest: manifest, phoneTimeZone: .current))
     }
 
     /// «Cancel» nella conferma: niente cambia; la cartella estratta dal selettore si toglie (quella del foglio la toglie

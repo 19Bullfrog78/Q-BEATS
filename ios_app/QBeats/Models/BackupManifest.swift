@@ -18,6 +18,15 @@ struct BackupManifest: Codable, Sendable {
     // (b) `= nil` preserva la costruzione memberwise esistente nel manager.
     var backtracks: [BacktrackFile]? = nil
 
+    // A474 (28/12/2026; mandato A474, par. 2.2 e 2.3) — quale backup e'. OPTIONAL con `= nil`, per
+    // la stessa ragione di `backtracks`: un backup gia' fatto si legge come prima. Un'app di prima legge un backup nuovo,
+    // perche' le chiavi in piu' non le guarda; per questo `version` resta 1.
+    /// Lo scarto dal GMT, in secondi, del telefono che ha fatto il backup, in quel momento. Lo scarto e non il nome del fuso:
+    /// dice l'ora giusta su ogni telefono, senza cercare un nome in una tabella.
+    var exportedAtSecondsFromGMT: Int? = nil
+    /// Il nome scritto dall'utente (171 B). Lo scrivera' la parte E: l'export di oggi lo lascia nil.
+    var backupName: String? = nil
+
     // Runtime only — path to the extracted temp dir set by parse(), not serialized.
     var extractedDir: URL? = nil
 
@@ -26,6 +35,7 @@ struct BackupManifest: Codable, Sendable {
     // .qbeats portabile). `backtracks` invece SÌ: viaggia nel manifest.
     enum CodingKeys: String, CodingKey {
         case version, exportedAt, hasSettings, songs, setlists, backtracks
+        case exportedAtSecondsFromGMT, backupName
     }
 }
 

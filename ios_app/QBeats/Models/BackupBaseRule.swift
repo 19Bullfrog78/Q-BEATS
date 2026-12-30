@@ -45,7 +45,8 @@ import Foundation
 // Chi applica: `QBeatsBackupManager.importSelected`. Il risultato a schermo delle basi non entrate («2 backing tracks
 // not imported») e' della parte c del mandato 6: qui il motivo va solo nel registro.
 // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.8 c e d) — il risultato a schermo adesso c'e': quali canzoni lo dice
-// `songsWithBaseNotImported`, le parole `ImportResultLines`. Il motivo resta solo nel registro (CD011 §2.2).
+// `songsWithBaseNotImported`, le parole `ImportResultSummary`. Il motivo resta solo nel registro (CD011 §2.2).
+// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima: «le parole `ImportResultLines`».
 
 /// Perche' una canzone entra senza la sua base. Il testo e' quello della riga di registro.
 enum BackupBaseRefusal: String, Equatable, Sendable {
@@ -428,5 +429,29 @@ enum BackupBaseFiles {
                          + " errore:\(failure.domain) \(failure.code)")
         }
         return lines
+    }
+}
+
+/// A472 (par. 2.10) — che cosa e' successo alla base di una canzone sostituita: il testo e' quello della riga di registro.
+enum ReplacedSongBase: String, Equatable, Sendable {
+    /// La stessa base nel backup e sul telefono (2.5 a): resta quella del telefono.
+    case keptFromPhone = "resta-quella-del-telefono"
+    /// E' arrivata al suo posto quella del backup.
+    case fromBackup = "entra-quella-del-backup"
+    /// Copiata, ma lo scambio e' fallito: il temporaneo resta, e lo mette al posto la ripresa.
+    case waitingForRecovery = "scambio-fallito"
+    /// La canzone del telefono ne aveva una, e adesso e' senza.
+    case removed = "tolta"
+    /// Non ne aveva, e resta senza.
+    case none = "nessuna"
+
+    /// `index`: la posizione in `decisions`. `copied` e `inPlace`: le posizioni delle basi copiate nei temporanei e di quelle
+    /// arrivate al loro posto. `hadPhoneBase`: la canzone del telefono sostituita ne aveva una.
+    static func outcome(at index: Int, decisions: [BackupBaseDecision], copied: Set<Int>, inPlace: Set<Int>,
+                        hadPhoneBase: Bool) -> ReplacedSongBase {
+        if index < decisions.count, decisions[index].keptPhoneBase != nil { return .keptFromPhone }
+        if inPlace.contains(index) { return .fromBackup }
+        if copied.contains(index) { return .waitingForRecovery }
+        return hadPhoneBase ? .removed : .none
     }
 }

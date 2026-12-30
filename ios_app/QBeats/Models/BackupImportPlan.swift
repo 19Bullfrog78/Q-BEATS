@@ -14,9 +14,11 @@ import Foundation
 // l'import). Ora:
 //   - ogni canzone del backup sta in un caso solo, in quest'ordine: a) fuori misura, non entra mai, scelta o no, e il
 //     risultato dice quale e perche' (se il telefono ha quell'id resta la sua); b) gia' sul telefono, uguale: non cambia
-//     niente; c) gia' sul telefono, diversa: resta quella del telefono («Mine»), oppure quella del backup la sostituisce
-//     («Backup», gli id in `replaceSongIDs`); d) non sul telefono: entra se e' scelta, col suo id e col suo nome. Per gli
+//     niente; c) gia' sul telefono, diversa: resta quella del telefono («Keep»), oppure quella del backup la sostituisce
+//     («Replace», gli id in `replaceSongIDs`); d) non sul telefono: entra se e' scelta, col suo id e col suo nome. Per gli
 //     show i casi sono b, c e d. Le copie rinominate non nascono piu';
+//     ⚠️ CORRETTO A474 (28/12/2026; mandato A474, par. 5; CD022, 175 A) — prima: «Mine» e «Backup», qui e nei commenti
+//     sotto: sono i nomi di prima delle due voci. La regola e' la stessa;
 //   - nessuno show entra con canzoni che non ci sono, per qualunque motivo (`ImportShowTrim`); uno show che resta senza
 //     canzoni entra lo stesso (D4-3: la canzone si toglie, lo show non si ferma);
 //   - le analisi (manifest.backtracks) e i file audio si prendono solo dalle canzoni ammesse: l'audio di una rifiutata
@@ -70,9 +72,9 @@ struct ImportShortenedShow: Equatable, Sendable {
 struct ImportCounts: Equatable, Sendable {
     /// Non sul telefono, e scelte.
     var new = 0
-    /// Gia' sul telefono, diverse, «Backup».
+    /// Gia' sul telefono, diverse, «Replace».
     var replaced = 0
-    /// Gia' sul telefono, diverse, «Mine».
+    /// Gia' sul telefono, diverse, «Keep».
     var kept = 0
     /// Gia' sul telefono, uguali.
     var same = 0
@@ -101,6 +103,8 @@ struct BackupImportPlan {
     let shortenedShows: [ImportShortenedShow]
     /// A472 — i nomi delle canzoni del backup, per id.
     let backupSongNames: [UUID: String]
+    /// A474 (par. 3.7) — gli id delle canzoni del telefono come saranno dopo l'import: quelle che ha, piu' quelle che entrano.
+    let phoneSongIDsAfter: Set<UUID>
     /// Le analisi del manifesto delle canzoni che entrano.
     let incomingBacktracks: [BacktrackFile]
     /// A472 — i conti, per il registro (e per il foglio).
@@ -119,7 +123,7 @@ struct BackupImportPlan {
     }
 
     /// Il piano. `songIDs` e `setlistIDs`: le spunte del foglio, che contano solo per quello che il telefono non ha.
-    /// `replaceSongIDs` e `replaceSetlistIDs`: gli id con la scelta «Backup»; per tutti gli altri vale «Mine».
+    /// `replaceSongIDs` e `replaceSetlistIDs`: gli id con la scelta «Replace»; per tutti gli altri vale «Keep».
     /// `phoneSongs` e `phoneSetlists`: il catalogo in memoria.
     /// ⚠️ CORRETTO A472 — prima: «`dateTag` e' la data del nome dei duplicati (oggi `QBeatsBackupManager.formattedDate()`).»
     static func make(manifest: BackupManifest,
@@ -139,21 +143,18 @@ struct BackupImportPlan {
         var songCounts = ImportCounts()
         for entry in manifest.songs {
             let song = entry.song
-            if let summary = SectionAdmissibility.summary(of: song) {
-                rejected.append(ImportRejectedSong(name: song.name, firstViolation: summary.first,
-                                                   otherViolations: summary.others))
-                continue
-            }
-            switch importCase(onPhone: phoneSongsByID[song.id] ?? [], chosen: songIDs.contains(song.id),
-                              replace: replaceSongIDs.contains(song.id),
-                              isSame: { EditorSaveRule.sameSaved(song, $0) }) {
-            case .same: songCounts.same += 1
-            case .kept: songCounts.kept += 1
-            case .notChosen: break
-            case .new:
+            switch songCase(song, onPhone: phoneSongsByID[song.id] ?? []) {
+            case .outOfRange(let left): rejected.append(left)
+            case .admitted(.same): songCounts.same += 1
+            case .admitted(.new):
+                guard songIDs.contains(song.id) else { continue }
                 songCounts.new += 1
                 entering.append(entry)
-            case .replaced(let phoneSong):
+            case .admitted(.different(let phoneSong)):
+                guard replaceSongIDs.contains(song.id) else {
+                    songCounts.kept += 1
+                    continue
+                }
                 songCounts.replaced += 1
                 entering.append(entry)
                 replacingSongIDs.insert(song.id)
@@ -171,16 +172,17 @@ struct BackupImportPlan {
         var setlistCounts = ImportCounts()
         for entry in manifest.setlists {
             let show = entry.setlist
-            switch importCase(onPhone: phoneSetlistsByID[show.id] ?? [], chosen: setlistIDs.contains(show.id),
-                              replace: replaceSetlistIDs.contains(show.id),
-                              isSame: { ShowSaveRule.sameSaved(show, $0) }) {
+            switch setlistCase(show, onPhone: phoneSetlistsByID[show.id] ?? []) {
             case .same: setlistCounts.same += 1
-            case .kept: setlistCounts.kept += 1
-            case .notChosen: break
             case .new:
+                guard setlistIDs.contains(show.id) else { continue }
                 setlistCounts.new += 1
                 setlistsToImport.append(show)
-            case .replaced:
+            case .different:
+                guard replaceSetlistIDs.contains(show.id) else {
+                    setlistCounts.kept += 1
+                    continue
+                }
                 setlistCounts.replaced += 1
                 setlistsToImport.append(show)
                 replacingSetlistIDs.insert(show.id)
@@ -207,34 +209,58 @@ struct BackupImportPlan {
                                 setlists: trimmed.map(\.setlist),
                                 shortenedShows: trimmed.compactMap(\.shortened),
                                 backupSongNames: backupSongNames,
+                                phoneSongIDsAfter: phoneSongIDsAfter,
                                 incomingBacktracks: incoming,
                                 songCounts: songCounts,
                                 setlistCounts: setlistCounts)
     }
 
+    /// A474 (par. 3.7) — la previsione di uno show qualunque del backup, anche non scelto o con «Keep»: com'e' se lo prendi,
+    /// con le canzoni che ci saranno dopo questo import. La regola e' quella degli show che entrano (`ImportShowTrim`).
+    func forecast(of show: Setlist) -> ImportShowTrim.Outcome {
+        ImportShowTrim.trim(show, phoneSongIDs: phoneSongIDsAfter, backupSongNames: backupSongNames)
+    }
+
+    // A474 (28/12/2026; mandato A474, par. 3.2) — in che caso sta ogni voce del backup lo decidono queste due funzioni, per
+    // il piano e per il foglio (`ImportSheetContent`): che cosa ne fanno le scelte dell'utente lo aggiunge chi chiama.
+    // ⚠️ CORRETTO A474 — prima: una sola `importCase`, privata, che riceveva anche la spunta e la scelta e rendeva «tenuta» e
+    // «non scelta», e il controllo della misura scritto dentro `make`. I casi e l'ordine sono gli stessi.
+
     /// A472 (par. 2.1) — il caso di una canzone ammessa, o di uno show, del backup.
-    private enum ImportCase<Item> {
-        case same, kept, notChosen, new
-        /// Sostituisce questa voce del telefono (la prima con quell'id).
-        case replaced(Item)
+    enum ImportCase<Item> {
+        /// Gia' sul telefono, uguale.
+        case same
+        /// Gia' sul telefono, diversa: con «Replace» sostituisce questa voce (la prima con quell'id).
+        case different(Item)
+        /// Non sul telefono.
+        case new
+    }
+
+    /// Il caso di una canzone del backup: prima la misura, poi il telefono.
+    enum ImportSongCase {
+        case outOfRange(ImportRejectedSong)
+        case admitted(ImportCase<Song>)
+    }
+
+    /// `onPhone`: le canzoni del telefono con lo stesso id.
+    static func songCase(_ song: Song, onPhone: [Song]) -> ImportSongCase {
+        if let summary = SectionAdmissibility.summary(of: song) {
+            return .outOfRange(ImportRejectedSong(name: song.name, firstViolation: summary.first,
+                                                  otherViolations: summary.others))
+        }
+        return .admitted(importCase(onPhone: onPhone, isSame: { EditorSaveRule.sameSaved(song, $0) }))
+    }
+
+    /// `onPhone`: gli show del telefono con lo stesso id.
+    static func setlistCase(_ show: Setlist, onPhone: [Setlist]) -> ImportCase<Setlist> {
+        importCase(onPhone: onPhone, isSame: { ShowSaveRule.sameSaved(show, $0) })
     }
 
     /// `onPhone`: le voci del telefono con lo stesso id (piu' d'una solo dopo un import di prima di A472): «uguale» se una
-    /// di loro e' uguale. La spunta (`chosen`) conta solo se il telefono non ha l'id.
-    private static func importCase<Item>(onPhone: [Item], chosen: Bool, replace: Bool,
-                                         isSame: (Item) -> Bool) -> ImportCase<Item> {
-        guard let first = onPhone.first else { return chosen ? .new : .notChosen }
-        if onPhone.contains(where: isSame) { return .same }
-        return replace ? .replaced(first) : .kept
-    }
-
-    /// La testata del risultato (133): «Nothing imported» quando non e' entrato niente: zero canzoni, zero show,
-    /// impostazioni non importate, zero file audio. Se e' entrata anche una cosa sola, «Import complete» come oggi.
-    /// A472 (par. 2.8 e) — e quando non e' stato sostituito niente: con sole sostituzioni e' «Import complete».
-    static func nothingImported(songsImported: Int, songsReplaced: Int, setlistsImported: Int, setlistsReplaced: Int,
-                                settingsImported: Bool, audioFilesImported: Int) -> Bool {
-        songsImported == 0 && songsReplaced == 0 && setlistsImported == 0 && setlistsReplaced == 0
-            && !settingsImported && audioFilesImported == 0
+    /// di loro e' uguale.
+    private static func importCase<Item>(onPhone: [Item], isSame: (Item) -> Bool) -> ImportCase<Item> {
+        guard let first = onPhone.first else { return .new }
+        return onPhone.contains(where: isSame) ? .same : .different(first)
     }
 
     /// Il decoder del manifesto, quello di `QBeatsBackupManager.parse` (date ISO 8601), qui perche' il banco lo usi

@@ -10,7 +10,8 @@ import Foundation
 struct CatalogImportRequest: Sendable {
     /// Le canzoni che entrano, nell'ordine del backup.
     let songs: [Song]
-    /// Gli id, fra quelle, che sostituiscono la canzone del telefono («Backup»); le altre sono nuove.
+    /// Gli id, fra quelle, che sostituiscono la canzone del telefono («Replace»); le altre sono nuove.
+    /// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima: «(«Backup»)».
     let replacingSongIDs: Set<UUID>
     /// Gli show che entrano, com'erano nel backup (li accorcia il passo, `ImportShowTrim`), nell'ordine del backup.
     let setlists: [Setlist]

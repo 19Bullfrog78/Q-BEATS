@@ -6,6 +6,9 @@ import Foundation
 // non c'e' sul telefono; dopo l'export, le canzoni la cui base non e' entrata (file assente o copia fallita), dal conto
 // dell'export stesso (QBeatsBackupManager.export). Con «Include audio» spento, o nessuna base fuori: nessuna riga.
 // Qui le parole e la lista, pure, per il banco; chi guarda i file e chi disegna sta fuori da Models.
+// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — non piu' solo il foglio del backup. Le usa anche quello dell'import: la
+// riga, prima di «Import», per le canzoni che entreranno senza la loro base (`ImportSheetContent.basesLeftOut`); i nomi,
+// anche nel risultato, sotto «2 backing tracks not imported» (`ImportResultSummary`).
 
 enum BackupLeftOutBases {
 

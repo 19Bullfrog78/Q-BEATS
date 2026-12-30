@@ -2,7 +2,8 @@ import Foundation
 
 // === A467 · FASE 1, MANDATO 6, PARTE C, PEZZO A (17/12/2026) — LA LISTA CHE CONTINUA SOTTO (CD012 C6) ===
 // Mandato A467, par. 2.4 b e c; CD012 §4.2, punto 2, e il foglio CD012_2026-12-15_DOPO-A464_390x844_1.html, sezione C6.
-// La regola pura della sfumatura in fondo alla lista degli show di Q-Live (UI/QLive/QLiveShowsView.swift): la sfumatura
+// La regola pura della sfumatura in fondo alla lista degli show di Q-Live (UI/QLive/QLiveShowsView.swift) e, da A475, in
+// fondo al foglio dell'import (UI/Components/ImportSheetPieces.swift): la sfumatura
 // c'e' solo quando la lista continua sotto quello che si vede. Lista che sta tutta nello schermo: no; lunga, in cima o a
 // meta': si'; arrivati in fondo: no. La vista misura e passa i due fondi; qui solo il confronto. Solo Foundation: il
 // banco `QBeatsTests` compila QBeats/Models.
@@ -20,13 +21,15 @@ enum ListContinuesBelow {
     static let fadeMaxHeight: Double = 80
 
     /// A467 SEGUITO 1 (18/12/2026; seguito 1, 2.3 a; CD015 _2 §3.1; verifica del referee su CD015, R2) — l'altezza della
-    /// sfumatura: il minore fra `fadeMaxHeight` e quanto manca alla fine della lista (`contentBottom − viewportBottom`,
+    /// sfumatura: il minore fra `maxHeight` e quanto manca alla fine della lista (`contentBottom − viewportBottom`,
     /// le stesse due misure di `continuesBelow`). Si accorcia con quello che manca, fino a sparire. Lo spazio sotto
     /// l'ultima scheda conta in «quanto manca». `nil` (niente sfumatura) quando la lista non continua sotto, con la
     /// stessa tolleranza, o senza misura.
-    static func fadeHeight(contentBottom: Double, viewportBottom: Double) -> Double? {
+    /// A475 (28/12/2026; mandato A475, par. 3.3) — `maxHeight`: l'altezza piu' grande; senza dirla, quella di Q-Live. Il foglio
+    /// dell'import passa la sua, 40 (CD021, .fade).
+    static func fadeHeight(contentBottom: Double, viewportBottom: Double, maxHeight: Double = fadeMaxHeight) -> Double? {
         guard continuesBelow(contentBottom: contentBottom, viewportBottom: viewportBottom) else { return nil }
-        return min(fadeMaxHeight, contentBottom - viewportBottom)
+        return min(maxHeight, contentBottom - viewportBottom)
     }
 
     /// La lista continua sotto: il fondo del contenuto (`contentBottom`) sta piu' in basso del fondo della parte visibile

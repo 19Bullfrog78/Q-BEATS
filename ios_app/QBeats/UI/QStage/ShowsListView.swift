@@ -426,19 +426,9 @@ struct ShowsListView: View {
                 }
                 Spacer(minLength: 0)
                 // .chk (§CSS): 22×22, cerchio; .sel → riempito ambra + spunta scura.
-                ZStack {
-                    Circle()
-                        .fill(selected ? QStageTheme.amber : Color.clear)
-                    Circle()
-                        .strokeBorder(selected ? QStageTheme.amber : Color.white.opacity(0.2), lineWidth: 2)
-                    if selected {
-                        CheckmarkShape()
-                            .stroke(Color(hex: "#11131a"),
-                                    style: StrokeStyle(lineWidth: 3 * 12 / 24, lineCap: .round, lineJoin: .round))
-                            .frame(width: 12, height: 12)
-                    }
-                }
-                .frame(width: 22, height: 22)
+                // A473 (23/12/2026; mandato A473, par. 2.2) — il cerchio sta in UI/Components/SelectionCircle.swift, lo stesso
+                // dei due fogli del backup; qui coi valori di prima.
+                SelectionCircle(isOn: selected, fill: QStageTheme.amber, check: Color(hex: "#11131a"), sf: 1)
             }
             .padding(.horizontal, 6)
             .frame(minHeight: 52)
@@ -565,17 +555,6 @@ private struct CalendarLinesShape: Shape {
         p.move(to: pt(4, 9));  p.addLine(to: pt(20, 9))     // M4 9h16
         p.move(to: pt(8, 3));  p.addLine(to: pt(8, 7))      // M8 3v4
         p.move(to: pt(16, 3)); p.addLine(to: pt(16, 7))     // M16 3v4
-        return p
-    }
-}
-
-// .chk spunta (§markup): M5 12l5 5 9-11, stroke 3 (colore #11131a scuro su ambra).
-private struct CheckmarkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let s = rect.width / 24
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * s, y: rect.minY + y * s) }
-        var p = Path()
-        p.move(to: pt(5, 12)); p.addLine(to: pt(10, 17)); p.addLine(to: pt(19, 6))
         return p
     }
 }

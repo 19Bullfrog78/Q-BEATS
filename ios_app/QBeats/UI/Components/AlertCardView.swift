@@ -28,6 +28,8 @@ import SwiftUI
 //    colore al 12% (rosso #ff3b30) o al 10% (ambra #f5b820), bordo al 30%» non basta piu'. Il riquadro prende la famiglia
 //    di colore del simbolo (`AlertCardIconFamily`, Models/AlertCard.swift): ambra #f5b820 al 10%, rosso #ff3b30 al 12%,
 //    verde #28cd41 al 10%, col bordo al 30%; bianco al 6% col bordo al 14% (`QStageTheme.line2`); bordo spesso 1,5 × sf.
+//    A473 (23/12/2026; mandato A473, par. 2.3) — il disegno di un tasto, descritto qui sopra, sta in
+//    UI/Components/CardButton.swift: lo stesso per i tasti in fondo ai due fogli del backup. Non cambia niente a schermo.
 struct AlertCardView: View {
     let content: AlertCardContent
     /// Il tasto toccato, nell'ordine di `content.buttons`.
@@ -83,13 +85,15 @@ struct AlertCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let message = content.message {
-                    Text(message)
-                        .font(.jbMono(.regular, size: 13 * sf))
-                        // La riga di CD e' da 18; JetBrains Mono da 13 e' alto 17,16 (1,32 em).
-                        .lineSpacing(0.84 * sf)
-                        .foregroundColor(Color.white.opacity(0.72))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 6 * sf)
+                    // A474 (28/12/2026; mandato A474, par. 2.4) — quando la scheda porta un messaggio da
+                    // dire, la voce legge quello
+                    // (https://developer.apple.com/documentation/swiftui/view/accessibilitylabel(_:)-1d7jv, iOS 14); il
+                    // disegno e' uno solo (`messageText`), e senza messaggio da dire la scheda e' quella di prima.
+                    if let spoken = content.spokenMessage {
+                        messageText(message, sf).accessibilityLabel(spoken)
+                    } else {
+                        messageText(message, sf)
+                    }
                 }
             }
             .multilineTextAlignment(.center)
@@ -98,13 +102,23 @@ struct AlertCardView: View {
             .padding(.bottom, 18 * sf)
             VStack(spacing: 8 * sf) {
                 ForEach(Array(content.buttons.enumerated()), id: \.offset) { index, button in
-                    buttonRow(button, sf) { onButton(index) }
+                    CardButton(title: button.title, role: button.role, sf: sf) { onButton(index) }
                 }
             }
             .padding(.horizontal, 16 * sf)
             .padding(.bottom, 16 * sf)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func messageText(_ message: String, _ sf: CGFloat) -> some View {
+        Text(message)
+            .font(.jbMono(.regular, size: 13 * sf))
+            // La riga di CD e' da 18; JetBrains Mono da 13 e' alto 17,16 (1,32 em).
+            .lineSpacing(0.84 * sf)
+            .foregroundColor(Color.white.opacity(0.72))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6 * sf)
     }
 
     /// L'icona nel riquadro: rosso (#ff3b30) al 12% o ambra (#f5b820) al 10%, bordo al 30%. Il simbolo col suo colore.
@@ -124,40 +138,5 @@ struct AlertCardView: View {
             .background(shape.fill(tone.opacity(family.fillOpacity)))
             .overlay(shape.strokeBorder(tone.opacity(family.strokeOpacity), lineWidth: 1.5 * sf))
             .accessibilityHidden(true)
-    }
-
-    private func buttonRow(_ button: AlertCardButton, _ sf: CGFloat, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 13 * sf, style: .continuous)
-        let fill: Color
-        let stroke: Color
-        switch button.role {
-        case .destructive:
-            fill = QStageTheme.stop.opacity(0.14)
-            stroke = QStageTheme.stop.opacity(0.45)
-        case .normal:
-            fill = Color.white.opacity(0.04)
-            stroke = QStageTheme.line2
-        case .safe:
-            // A467 (17/12/2026; mandato A467, par. 2.3; CD013 B1) — il tasto sicuro («OK», «Cancel», «Not now») prende il
-            // fondo e il bordo di `.normal`; restano il grassetto e il posto in fondo. ⚠️ CORRETTO A467 — prima:
-            // «fill = .clear», «stroke = .clear» (nessun riquadro).
-            fill = Color.white.opacity(0.04)
-            stroke = QStageTheme.line2
-        }
-        return Button(action: action) {
-            Text(button.title)
-                .font(.jbMono(button.role == .safe ? .bold : .semibold, size: 15 * sf))
-                .foregroundColor(button.role == .destructive ? Color(hex: "#ff8a80") : QStageTheme.text)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16 * sf)
-                .padding(.vertical, 10 * sf)
-                // Alto 48 × sf, mai sotto 48 (CD009 _2 §7: «alti almeno 48»; sotto 390 punti sf < 1).
-                .frame(maxWidth: .infinity, minHeight: max(48, 48 * sf))
-                .background(shape.fill(fill))
-                .overlay(shape.strokeBorder(stroke, lineWidth: 1 * sf))
-                .contentShape(shape)
-        }
-        .buttonStyle(.plain)
     }
 }

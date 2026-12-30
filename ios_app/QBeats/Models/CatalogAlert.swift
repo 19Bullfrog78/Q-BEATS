@@ -104,11 +104,17 @@ enum CatalogText {
     static let exportWithoutBacktrackData = "This backup leaves out the backing track data."
 
     /// 6.1 a — «<N> songs, <M> shows. Your unreadable library is set aside, not deleted.»
+    /// Da A474 e' l'ultima riga del messaggio (`LibraryRestorePrompt.message`).
     static func restoreConfirmMessage(songs: Int, shows: Int) -> String {
         let songWord = songs == 1 ? "song" : "songs"
         let showWord = shows == 1 ? "show" : "shows"
         return "\(songs) \(songWord), \(shows) \(showWord). Your unreadable library is set aside, not deleted."
     }
+
+    // A473 (23/12/2026; mandato A473, par. 3.9) — l'attesa dei due fogli del backup (UI/Components/BackupSheetNotices.swift).
+    // TESTO CD014 _2 §3.3 (158 A), firmato da Mauro il 17/12: i puntini sono U+2026. VoiceOver dice la frase senza puntini.
+    static let loadingLibrary = "Loading library…"
+    static let loadingLibrarySpoken = "Loading library"
 }
 
 /// L'errore dell'import (I1, I3, 4.2) e dell'export (E1, dati di prova): il testo e' errorDescription, che le schermate
@@ -331,10 +337,37 @@ enum CatalogAlertAction: Equatable, Sendable {
 
 /// A464 (par. 2.1 a) — la conferma «Restore this backup?» col backup gia' letto: i numeri del manifesto. Il manifesto lo
 /// tiene il negozio (`LibraryRestoreSession`), sotto lo stesso identificativo.
+/// A474 (28/12/2026; mandato A474, par. 2.4; 170 A e 172 A; CD019 §5, CD020 §5) — porta anche quale
+/// backup e': il nome, se c'e', e il momento. Il messaggio e' di righe: il nome, il giorno e l'ora, il testo di prima.
 struct LibraryRestorePrompt: Equatable, Sendable {
     let id: UUID
+    /// Il nome come va a schermo (`BackupName.shown`); nil: la riga non c'e'.
+    let name: String?
+    let moment: BackupMoment
     let songs: Int
     let shows: Int
+
+    var message: String {
+        lines(moment: moment.text).joined(separator: "\n")
+    }
+
+    /// Per la voce: le stesse righe, col giorno e l'ora detti per intero.
+    var spokenMessage: String {
+        lines(moment: moment.spoken).joined(separator: ", ")
+    }
+
+    private func lines(moment: String) -> [String] {
+        [name, moment, CatalogText.restoreConfirmMessage(songs: songs, shows: shows)].compactMap { $0 }
+    }
+}
+
+extension LibraryRestorePrompt {
+    /// Dal manifesto letto: `phoneTimeZone` e' il fuso di questo telefono, per i backup che non dicono il loro.
+    init(id: UUID, manifest: BackupManifest, phoneTimeZone: TimeZone) {
+        self.init(id: id, name: BackupName.shown(manifest.backupName),
+                  moment: BackupMoment.written(in: manifest, phoneTimeZone: phoneTimeZone),
+                  songs: manifest.songs.count, shows: manifest.setlists.count)
+    }
 }
 
 /// Un avviso in fila, col suo identificativo: il presentatore lega la presentazione a lui.
@@ -344,7 +377,7 @@ struct CatalogAlertItem: Identifiable, Equatable {
     let id: UUID
     let kind: CatalogAlertKind
     var deletion: CatalogDeletionPrompt? = nil
-    /// A464 (par. 2.1 a): la conferma del ripristino porta i numeri del backup.
+    /// A464 (par. 2.1 a): la conferma del ripristino porta i numeri del backup; da A474 anche il nome e il momento.
     var restore: LibraryRestorePrompt? = nil
 
     var title: String { card.title }
@@ -352,8 +385,9 @@ struct CatalogAlertItem: Identifiable, Equatable {
     var card: AlertCardContent {
         if let restore {
             return AlertCardContent(icon: kind.icon, title: kind.title,
-                                    message: CatalogText.restoreConfirmMessage(songs: restore.songs, shows: restore.shows),
-                                    buttons: kind.actions.map(\.button))
+                                    message: restore.message,
+                                    buttons: kind.actions.map(\.button),
+                                    spokenMessage: restore.spokenMessage)
         }
         guard let deletion else { return kind.card }
         return AlertCardContent(icon: kind.icon, title: deletion.title, message: deletion.message,

@@ -298,7 +298,9 @@ private struct SongCard: View {
                     .font(.jbMono(.medium, size: 11 * sf))
                     .foregroundColor(QStageTheme.amber)
                 } else {
-                    Text(meta)
+                    // A473 (23/12/2026; mandato A473, par. 2.1) — la riga grigia sta in Models/SongMetaLine.swift, la stessa
+                    // per le schede dei due fogli del backup. Qui senza « · backing track».
+                    Text(SongMetaLine.text(for: song, addsBackingTrack: false))
                         .font(.jbMono(.medium, size: 11 * sf))
                         .tracking(0.3 * sf)
                         .foregroundColor(QStageTheme.text2)
@@ -314,28 +316,6 @@ private struct SongCard: View {
                 .strokeBorder(QStageTheme.line, lineWidth: 1)
         )
     }
-
-    // Display-only, derivato dai campi esistenti del modello. Zero logica di stato.
-    private var meta: String {
-        let n = song.sections.count
-        let sec = "\(n) \(n == 1 ? "section" : "sections")"
-        guard !song.sections.isEmpty else { return sec }
-        // A445 (par. 2.7) — prima `Int($0.bpm.rounded())`, che con un tempo oltre il campo di `Int` (1e19) fermava l'app
-        // a ogni apertura della lista; ora il valore arrotondato si scrive con `ScreenNumber`, uguale a prima per ogni
-        // valore ammesso (e la lista mostra questa riga solo per le canzoni ammesse).
-        // ⚠️ CORRETTO A446 (01/12/2026; mandato A446, par. 2.6; 144 A, DECISIONI_MAURO_2026-12-01). Qui sopra «ora il
-        // valore arrotondato si scrive con `ScreenNumber`, uguale a prima per ogni valore ammesso» non vale piu': il tempo
-        // si scrive al decimo (`ScreenNumber` `.tenth`: 92,5 → «92.5»), e il minimo e il massimo si prendono sui valori
-        // al decimo (120,04 e 120 sono tutti e due «120»).
-        let bpms = song.sections.map { ($0.bpm * 10).rounded() / 10 }
-        let lo = bpms.min()!, hi = bpms.max()!
-        let loText = ScreenNumber.text(lo, .tenth), hiText = ScreenNumber.text(hi, .tenth)
-        let bpm = (lo == hi) ? "\(loText) BPM" : "\(loText)–\(hiText) BPM"
-        let metros = Set(song.sections.map { "\($0.beatsPerBar)/\($0.beatUnit)" })
-        let first = song.sections[0]
-        let metro = (metros.count == 1) ? metros.first! : "\(first.beatsPerBar)/\(first.beatUnit)"
-        return "\(sec) · \(bpm) · \(metro)"
-    }
 }
 
 // MARK: - A446 · la riga ambra che va a capo solo dopo «·» (CD007 _2 §2.5; mandato A446, par. 2.4)
@@ -345,7 +325,12 @@ private struct SongCard: View {
 /// pezzo piu' largo della riga va a capo dove deve. I testi non cambiano e non ricevono caratteri nuovi: ogni pezzo e' un
 /// `Text` e il pezzo che non e' l'ultimo porta il suo « ·». Per VoiceOver la riga e' una sola, col testo intero. Il
 /// carattere e il colore arrivano dalla vista che la contiene; `tracking` e' la spaziatura delle lettere. La usano la
-/// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il risultato dell'import (`ImportView`).
+/// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e i pezzi dei due fogli del backup, dentro
+/// UI/Components: BackupSheetKit.swift e BackupSheetNotices.swift (le schede, la levetta e la riga dei fogli, che fa anche il
+/// risultato dell'import) e ImportSheetPieces.swift (il giorno del backup e il conto).
+/// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima, fra chi la usa: «il risultato dell'import (`ImportView`)».
+/// ⚠️ CORRETTO A473 — prima: «La usano la lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il
+/// risultato dell'import (`ImportView`).»
 struct AdmissibilityWrappedLine: View {
     let line: String
     var tracking: CGFloat = 0

@@ -6,6 +6,11 @@ import Foundation
 // l'insieme delle canzoni spuntate. «All» non e' uno stato: e' acceso se e solo se c'e' almeno una canzone e sono
 // spuntate tutte. Un tocco su «All» acceso toglie tutte le spunte, su «All» spento le mette tutte; un tocco su una
 // canzone cambia solo quella. La vista (BackupView.swift) legge solo da qui. Gli show non hanno «All».
+// ⚠️ CORRETTO A474 (28/12/2026; mandato A474, par. 3.5; CD013 _3, A1) — «Gli show non hanno «All»» vale per il foglio
+// «Export backup». Nel foglio dell'import «All» c'e' per le canzoni nuove e per gli show nuovi, con questa stessa regola
+// (`ImportSheetContent`): `songs` sono allora gli id delle voci nuove, canzoni o show.
+// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — «La vista (BackupView.swift) legge solo da qui»: adesso sono due, anche il
+// foglio dell'import (ImportView.swift).
 // Solo Foundation: il banco `QBeatsTests` compila QBeats/Models.
 enum BackupSongSelection {
 

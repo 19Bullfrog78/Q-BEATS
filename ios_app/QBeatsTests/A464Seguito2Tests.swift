@@ -60,10 +60,16 @@ final class A464Seguito2Tests: XCTestCase {
 
     // MARK: 2.2 — una scheda «subito» non si perde
 
+    /// A474: il momento del backup nella conferma. 15/12/2026, 10:42:05 UTC.
+    private let moment = BackupMoment(date: Date(timeIntervalSince1970: 1_797_331_325),
+                                      timeZone: TimeZone(secondsFromGMT: 0)!)
+
     @MainActor
     func testSubito_LaConfermaCopertaDa63TornaDopoOKCoiSuoiDati() {
         let alerts = CatalogAlertQueue()
-        let prompt = LibraryRestorePrompt(id: UUID(), songs: 48, shows: 6)
+        // ⚠️ CORRETTO A474 (28/12/2026; mandato A474, par. 2.4) — la conferma porta anche il nome e il momento
+        // del backup, e il messaggio e' di righe; prima: «CatalogText.restoreConfirmMessage(songs: 48, shows: 6)» da solo.
+        let prompt = LibraryRestorePrompt(id: UUID(), name: "Milano", moment: moment, songs: 48, shows: 6)
         alerts.showRestoreConfirm(prompt)
         alerts.showImmediately(.fileUnreadable)
         XCTAssertEqual(alerts.visible?.kind, .fileUnreadable, "6.3 copre la conferma")
@@ -71,7 +77,8 @@ final class A464Seguito2Tests: XCTestCase {
         if let id = alerts.visible?.id { alerts.confirm(id) }
         XCTAssertEqual(alerts.visible?.kind, .restoreConfirm, "la conferma torna dopo «OK»")
         XCTAssertEqual(alerts.visible?.restore, prompt, "coi suoi dati: il ripristino in sospeso compreso")
-        XCTAssertEqual(alerts.visible?.message, CatalogText.restoreConfirmMessage(songs: 48, shows: 6))
+        XCTAssertEqual(alerts.visible?.message, "Milano\n15 Dec 2026 \u{00B7} 10:42:05\n"
+                       + "48 songs, 6 shows. Your unreadable library is set aside, not deleted.")
         if let id = alerts.visible?.id { alerts.confirm(id) }
         XCTAssertNil(alerts.visible)
         XCTAssertTrue(alerts.coveredImmediates.isEmpty)
@@ -119,7 +126,7 @@ final class A464Seguito2Tests: XCTestCase {
         let alerts = CatalogAlertQueue()
         alerts.enqueue(.s1)
         XCTAssertEqual(alerts.visible?.kind, .s1)
-        alerts.showRestoreConfirm(LibraryRestorePrompt(id: UUID(), songs: 1, shows: 0))
+        alerts.showRestoreConfirm(LibraryRestorePrompt(id: UUID(), name: nil, moment: moment, songs: 1, shows: 0))
         alerts.showImmediately(.fileUnreadable)
         if let id = alerts.visible?.id { alerts.confirm(id) }
         XCTAssertEqual(alerts.visible?.kind, .restoreConfirm)
@@ -146,7 +153,7 @@ final class A464Seguito2Tests: XCTestCase {
         XCTAssertEqual(kind, .fileBackupOpen)
         XCTAssertEqual(CatalogAlertKind.fileBackupOpen.message, CatalogText.anotherBackupOpenMessage)
         let alerts = CatalogAlertQueue()
-        let prompt = LibraryRestorePrompt(id: UUID(), songs: 3, shows: 1)
+        let prompt = LibraryRestorePrompt(id: UUID(), name: nil, moment: moment, songs: 3, shows: 1)
         alerts.showRestoreConfirm(prompt)
         if let kind { alerts.showImmediately(kind) }
         XCTAssertEqual(alerts.visible?.kind, .fileBackupOpen, "B2 copre la conferma")

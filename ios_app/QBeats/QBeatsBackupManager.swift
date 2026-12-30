@@ -22,6 +22,12 @@ struct ImportResult: Sendable {
     var setlistsImported: Int
     /// A472 — gli show del telefono sostituiti da quelli del backup.
     var setlistsReplaced: Int
+    /// A474 (28/12/2026; mandato A474, par. 4.1; 173 A) — quello che e' rimasto com'era: diverso e tenuto («Keep»), oppure
+    /// uguale. Dal piano (`BackupImportPlan.songCounts` e `setlistCounts`); senza valore di partenza, come gli altri conti.
+    var songsKept: Int
+    var songsSame: Int
+    var setlistsKept: Int
+    var setlistsSame: Int
     var audioFilesImported: Int
     /// A472 (par. 2.8 c, d) — le canzoni entrate, nuove o sostituite, la cui base non e' entrata
     /// (`BackupBaseRule.songsWithBaseNotImported`), nell'ordine del backup.
@@ -34,18 +40,15 @@ struct ImportResult: Sendable {
     /// A445 (par. 2.4) — gli show scelti accorciati (3.2), solo quelli toccati. A472: dal passo unico.
     var shortenedShows: [ImportShortenedShow] = []
 
-    /// A445 (133) — non e' entrato niente: zero canzoni, zero show, impostazioni non importate, zero file audio. A472: e
-    /// niente e' stato sostituito.
-    var nothingImported: Bool {
-        BackupImportPlan.nothingImported(songsImported: songsImported, songsReplaced: songsReplaced,
-                                         setlistsImported: setlistsImported, setlistsReplaced: setlistsReplaced,
-                                         settingsImported: settingsImported, audioFilesImported: audioFilesImported)
-    }
-
-    /// A472 (par. 2.8) — le righe nuove del risultato (Models/ImportResultLines.swift).
-    var lines: ImportResultLines {
-        ImportResultLines(songsReplaced: songsReplaced, showsReplaced: setlistsReplaced,
-                          basesImported: audioFilesImported, songsWithBaseNotImported: songsWithBaseNotImported)
+    /// A475 (28/12/2026; mandato A475, par. 2.4) — la testata e le righe del risultato (Models/ImportResultRows.swift).
+    /// `isRestore`: l'import di «Restore this backup?».
+    func summary(isRestore: Bool) -> ImportResultSummary {
+        ImportResultSummary(isRestore: isRestore, notSavedToDevice: notSavedToDevice, rejectedSongs: rejectedSongs,
+                            shortenedShows: shortenedShows, songsWithBaseNotImported: songsWithBaseNotImported,
+                            settingsLine: settingsLine, songsImported: songsImported, songsReplaced: songsReplaced,
+                            songsKept: songsKept, songsSame: songsSame, showsImported: setlistsImported,
+                            showsReplaced: setlistsReplaced, showsKept: setlistsKept, showsSame: setlistsSame,
+                            basesImported: audioFilesImported)
     }
 }
 
@@ -211,13 +214,19 @@ enum QBeatsBackupManager {
                 .write(to: tempBase.appendingPathComponent("backtracks.json"))
             logger.info("export — backtracks.json written (\(backtrackEntries.count))")
 
+            // A474 (28/12/2026; mandato A474, par. 2.2) — il momento del backup, preso una volta sola:
+            // l'istante al secondo intero e il fuso, gli stessi nel manifesto e nel nome del file.
+            // ⚠️ CORRETTO A474 — prima: «exportedAt: Date()» qui e «BackupFileName.make(date: Date())» sotto, due istanti.
+            let moment = BackupMoment.taken(at: Date(), timeZone: .current)
+
             // manifest.json
             let manifest = BackupManifest(
-                exportedAt: Date(),
+                exportedAt: moment.date,
                 hasSettings: settings != nil,
                 songs: entries,
                 setlists: setlists.map { BackupSetlistEntry(setlist: $0) },
-                backtracks: backtrackEntries
+                backtracks: backtrackEntries,
+                exportedAtSecondsFromGMT: moment.secondsFromGMT
             )
             try makeEncoder().encode(manifest)
                 .write(to: tempBase.appendingPathComponent("manifest.json"))
@@ -229,7 +238,7 @@ enum QBeatsBackupManager {
             // piu' il nome del primo.
             // ⚠️ CORRETTO A464 — prima: «.appendingPathComponent("QBeats_\(formattedDate()).qbeats")», con la sola data.
             let outputURL = fm.temporaryDirectory
-                .appendingPathComponent(BackupFileName.make(date: Date()))
+                .appendingPathComponent(BackupFileName.make(date: moment.date, timeZone: moment.timeZone))
             if fm.fileExists(atPath: outputURL.path) {
                 try fm.removeItem(at: outputURL)
             }
@@ -351,11 +360,22 @@ enum QBeatsBackupManager {
         }.value
     }
 
+    /// A475 (28/12/2026; mandato A475, par. 2.3) — i nomi dei file che ci sono davvero nella cartella delle basi del backup
+    /// estratto; vuoto se la cartella non c'e'. Il foglio dell'import li legge una volta, all'apertura
+    /// (`ImportSheetContent.make`). Fuori dal filo principale.
+    static func baseFiles(in manifest: BackupManifest) async -> Set<String> {
+        guard let dir = manifest.extractedDir else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            let folder = dir.appendingPathComponent("backtracks", isDirectory: true)
+            return Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+        }.value
+    }
+
     // MARK: Import Selected
 
     /// A472 (22/12/2026; mandato A472, par. 2.1) — `songIDs` e `setlistIDs` sono le spunte, e contano solo per quello che il
-    /// telefono non ha; `replaceSongIDs` e `replaceSetlistIDs` sono le scelte «Backup», senza valore di partenza: chi chiama
-    /// le scrive.
+    /// telefono non ha; `replaceSongIDs` e `replaceSetlistIDs` sono le scelte «Replace», senza valore di partenza: chi chiama
+    /// le scrive. ⚠️ CORRETTO A475 — prima: «le scelte «Backup»».
     static func importSelected(
         manifest: BackupManifest,
         importSettings: Bool,
@@ -682,6 +702,10 @@ enum QBeatsBackupManager {
             songsReplaced: report.songsReplaced.count,
             setlistsImported: report.setlistsAdded.count,
             setlistsReplaced: report.setlistsReplaced.count,
+            songsKept: plan.songCounts.kept,
+            songsSame: plan.songCounts.same,
+            setlistsKept: plan.setlistCounts.kept,
+            setlistsSame: plan.setlistCounts.same,
             audioFilesImported: audioFilesImported,
             songsWithBaseNotImported: songsWithBaseNotImported,
             notSavedToDevice: notSavedToDevice,

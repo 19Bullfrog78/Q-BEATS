@@ -3,10 +3,12 @@ import XCTest
 // === A472 · FASE 1, MANDATO 6, PARTE C, PEZZO B (22/12/2026) — IL BANCO DELLE REGOLE DELL'IMPORT ===
 // Mandato A472, par. 4. a) i casi e «uguale» (2.1, 2.2: BackupImportPlan, ShowSaveRule); b) il passo unico vero
 // (2.3: CatalogPersistence.performImport); c) nessuno show con canzoni che non ci sono (2.4: ImportShowTrim); d) le basi
-// con «Backup» e quelle «not imported» (2.5, 2.8 d: BackupBaseRule); e) gli id doppi in un file (2.6: BackupDoubles);
+// con «Replace» e quelle «not imported» (2.5, 2.8 d: BackupBaseRule); e) gli id doppi in un file (2.6: BackupDoubles);
 // f) la scheda dell'editor aperto (2.7; l'ordine dei controlli e i testi sono in PortaImportTests, E01, E02 e E05);
-// g) i nomi vuoti (2.9) e le righe del risultato (2.8, 2.10: ImportResultLines, ReplacedSongBase); h) lo show del dettaglio
+// g) i nomi vuoti (2.9) e la base di una sostituita nel registro (2.10: ReplacedSongBase); h) lo show del dettaglio
 // di Q-Live (2.12: ShowDetailRule). Le viste e `QBeatsBackupManager` non sono nel banco.
+// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.2 e 4.3) — «Keep» e «Replace» al posto di «Mine» e «Backup», qui e nei commenti sotto;
+// le righe del risultato (2.8: `ImportResultLines`, testG4, testG5 e testG6) sono andate via: `RisultatoImportA474Tests`.
 
 private typealias D = CatalogTestData
 
@@ -80,7 +82,7 @@ final class A472PianoTests: XCTestCase {
             XCTAssertEqual(backup.songsToAdd.map(\.name), ["Cambiata nel backup", "Nuova"], "nell'ordine del backup")
             XCTAssertEqual(backup.replacingSongIDs, [changed.id])
             XCTAssertEqual(backup.songCounts, ImportCounts(new: 1, replaced: 1, kept: 0, same: 1),
-                           "l'uguale resta uguale anche con «Backup»")
+                           "l'uguale resta uguale anche con «Replace»")
         }
     }
 
@@ -94,7 +96,7 @@ final class A472PianoTests: XCTestCase {
             XCTAssertEqual(without.songsToAdd.count, 0)
             XCTAssertEqual(without.rejected.map(\.name), ["Fuori misura"], "spuntata o no")
             XCTAssertEqual(without.shortenedShows.map(\.headline), ["Sagra \u{00B7} no songs"])
-            // Il telefono ce l'ha, uguale o diversa: resta la sua, anche con «Backup», e lo show la tiene.
+            // Il telefono ce l'ha, uguale o diversa: resta la sua, anche con «Replace», e lo show la tiene.
             for phone in [out, a472Song("La mia", id: out.id)] {
                 let with = a472Plan(m, chosen: chosen, replace: [out.id], phoneSongs: [phone])
                 XCTAssertEqual(with.songsToAdd.count, 0)
@@ -243,7 +245,7 @@ final class A472PassoUnicoTests: XCTestCase {
         XCTAssertEqual(folder.decodedSetlists()?.map(\.name), ["S1", "S2 del backup", "S3", "Nuovo"])
     }
 
-    /// Rimettere lo stesso backup: niente entra, niente cambia, nemmeno con «Backup».
+    /// Rimettere lo stesso backup: niente entra, niente cambia, nemmeno con «Replace».
     @MainActor
     func testB2_LoStessoBackupDueVolteNonCambiaNiente() async throws {
         let folder = try CatalogTestFolder()
@@ -393,7 +395,7 @@ final class A472PassoUnicoTests: XCTestCase {
     }
 }
 
-// MARK: - d) le basi con «Backup», e quelle «not imported»
+// MARK: - d) le basi con «Replace», e quelle «not imported»
 
 final class A472BasiTests: XCTestCase {
 
@@ -547,7 +549,7 @@ final class A472BasiTests: XCTestCase {
         XCTAssertEqual(r.notImported, ["Nuova"])
     }
 
-    /// L'app si chiude dopo la copia e prima del passo unico, con «Backup» scelto: la ripresa non cambia nessuna base.
+    /// L'app si chiude dopo la copia e prima del passo unico, con «Replace» scelto: la ripresa non cambia nessuna base.
     func testD11_LaRipresaDopoUnImportInterrottoNonCambiaLeBasiDelTelefono() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("qbeats_a472_\(UUID().uuidString)", isDirectory: true)
@@ -666,6 +668,9 @@ final class A472IdDoppiTests: XCTestCase {
                              backtracks: [D.analyzedBacktrack("a.wav")])
         m.version = 7
         m.hasSettings = true
+        // A474 seguito 1 (28/12/2026) — i due campi nuovi del manifesto.
+        m.exportedAtSecondsFromGMT = 3600
+        m.backupName = "Milano"
         m.extractedDir = URL(fileURLWithPath: "/tmp/qbeats")
         let c = try accepted(m)
         XCTAssertEqual(c.manifest.version, 7)
@@ -677,7 +682,10 @@ final class A472IdDoppiTests: XCTestCase {
         XCTAssertEqual(c.manifest.setlists.map(\.setlist.date), m.setlists.map(\.setlist.date))
         XCTAssertEqual(c.manifest.backtracks, m.backtracks)
         XCTAssertEqual(c.manifest.extractedDir, m.extractedDir)
-        XCTAssertEqual(Mirror(reflecting: m).children.count, 7, "un campo nuovo del manifesto si guarda qui")
+        XCTAssertEqual(c.manifest.exportedAtSecondsFromGMT, 3600)
+        XCTAssertEqual(c.manifest.backupName, "Milano")
+        // ⚠️ CORRETTO A474 seguito 1 — prima: 7 campi.
+        XCTAssertEqual(Mirror(reflecting: m).children.count, 9, "un campo nuovo del manifesto si guarda qui")
         XCTAssertEqual(c.equalShowsDropped + c.showsWithNewID, 0)
     }
 }
@@ -715,46 +723,9 @@ final class A472NomiVuotiTests: XCTestCase {
     }
 }
 
-// MARK: - g) le righe del risultato (par. 2.8 e 2.10)
+// MARK: - g) la base di una sostituita, nel registro (par. 2.10)
 
 final class A472RisultatoTests: XCTestCase {
-
-    private func lines(songsReplaced: Int = 0, showsReplaced: Int = 0, bases: Int = 0,
-                       without: [String] = []) -> ImportResultLines {
-        ImportResultLines(songsReplaced: songsReplaced, showsReplaced: showsReplaced, basesImported: bases,
-                          songsWithBaseNotImported: without.map { a472Song($0) })
-    }
-
-    func testG4_LeSostituite() {
-        XCTAssertNil(lines().songsReplaced)
-        XCTAssertEqual(lines(songsReplaced: 1).songsReplaced, "1 song replaced")
-        XCTAssertEqual(lines(songsReplaced: 3).songsReplaced, "3 songs replaced")
-        XCTAssertNil(lines(songsReplaced: 3).showsReplaced)
-        XCTAssertEqual(lines(showsReplaced: 1).showsReplaced, "1 show replaced")
-        XCTAssertEqual(lines(showsReplaced: 2).showsReplaced, "2 shows replaced")
-        XCTAssertNil(lines(showsReplaced: 2).songsReplaced)
-    }
-
-    func testG5_LeBasiEntrate() {
-        XCTAssertNil(lines().basesImported)
-        XCTAssertEqual(lines(bases: 1).basesImported, "1 backing track imported")
-        XCTAssertEqual(lines(bases: 9).basesImported, "9 backing tracks imported")
-        XCTAssertNil(lines(bases: 9).basesNotImported)
-    }
-
-    func testG6_LeBasiNonEntrateCoiNomi() {
-        typealias Row = ImportResultLines.NotImportedBases
-        XCTAssertEqual(lines(bases: 9, without: ["Highway Star"]).basesNotImported,
-                       Row(title: "1 backing track not imported", names: "Highway Star", isIndented: true))
-        XCTAssertEqual(lines(bases: 1, without: ["Highway Star", "Odd Song"]).basesNotImported,
-                       Row(title: "2 backing tracks not imported", names: "Highway Star, Odd Song", isIndented: true))
-        // Se non ne entra nessuna la prima riga non c'e', e questa sta senza rientro.
-        let alone = lines(without: ["Highway Star", "", "  ", "Odd Song", "E"])
-        XCTAssertNil(alone.basesImported)
-        XCTAssertEqual(alone.basesNotImported,
-                       Row(title: "5 backing tracks not imported", names: "Highway Star, Untitled song and 3 more",
-                           isIndented: false))
-    }
 
     /// La riga di registro di una canzone sostituita: che cosa e' successo alla sua base.
     func testG7_LaBaseDiUnaSostituitaNelRegistro() {
@@ -833,7 +804,7 @@ final class A472DettaglioTests: XCTestCase {
         let now = ShowDetailRule.current(chosen: chosen, in: contents.setlists)
         XCTAssertEqual(now.name, "Sagra del backup")
         XCTAssertEqual(now.songIDs, [song.id])
-        // Con «Mine» non cambia niente.
+        // Con «Keep» non cambia niente.
         XCTAssertEqual(shown(chosen, in: [chosen]), "Sagra")
     }
 
