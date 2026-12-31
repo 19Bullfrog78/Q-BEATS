@@ -4,7 +4,8 @@ import Foundation
 // Mandato A477, par. 3; CD025 _7 §0 (3.6, la (i)) e §2; VERIFICA_REFEREE_CD025-7, par. 3. Quello che nei fogli a pagine e' una
 // regola e non un disegno sta qui, perche' il banco compila QBeats/Models e non le viste. Le misure sono in punti; `sf` e' la
 // larghezza del foglio / 390. Solo Foundation. Le usano `ImportView` e i pezzi di UI/Components (BackupPageKit,
-// BackupPageRows, ImportPageViews); il pezzo E3 le riusa per «Export backup».
+// BackupPageRows, ImportPageViews) e, dal pezzo E3, `BackupView` per «Export backup».
+// ⚠️ CORRETTO A478 — prima: «il pezzo E3 le riusa per «Export backup»».
 
 enum BackupSheetRules {
 
@@ -28,6 +29,17 @@ enum BackupSheetRules {
     /// Quanto sta il tasto dal fondo dello schermo: 34, o 16 nella finestra bassa; mai sotto il fondo sicuro e mai meno di 16.
     static func buttonFromScreenBottom(sf: Double, safeBottom: Double, isLow: Bool) -> Double {
         max((isLow ? buttonBottomLow : buttonBottom) * sf, safeBottom, buttonBottomMin)
+    }
+
+    // MARK: Il tasto e la tastiera (A478, 31/12/2026; mandato A478, par. 2.3 e 3 e; CD025 _7 §0, 3.5)
+
+    static let buttonAboveKeyboard: Double = 8   // CD025 _7 §4: a 390
+
+    /// Quanto sta il tasto dal fondo dello schermo con la tastiera aperta: 8 sopra il suo bordo. `keyboard`: quanto e' alta dal
+    /// fondo dello schermo. Senza (zero, o dentro il fondo sicuro) e' il posto di sempre.
+    static func buttonFromScreenBottom(sf: Double, safeBottom: Double, isLow: Bool, keyboard: Double) -> Double {
+        guard keyboard > safeBottom else { return buttonFromScreenBottom(sf: sf, safeBottom: safeBottom, isLow: isLow) }
+        return keyboard + buttonAboveKeyboard * sf
     }
 
     // MARK: c) il riquadro della (i)
@@ -58,6 +70,33 @@ enum BackupSheetRules {
     /// scritta) va a capo dove serve, anche se il nome porta un «·».
     static func wrapsOnlyAtDots(_ line: BackupPageLine) -> Bool {
         line.text != line.spoken
+    }
+}
+
+/// A478 (mandato A478, par. 2.3) — lo spazio del foglio, con la tastiera e senza. La tastiera accorcia il contenuto: quanto,
+/// lo dicono due altezze che lei non cambia. L'altezza e il fondo sicuro restano quelli di prima che si aprisse, cosi' la
+/// finestra bassa non cambia.
+struct BackupSheetSpace: Equatable, Sendable {
+    /// Il foglio intero, compreso il fondo sicuro (`BackupSheetRules.isLow`).
+    let height: Double
+    /// Il fondo sicuro del telefono, senza la tastiera.
+    let safeBottom: Double
+    /// Quanto e' alta la tastiera dal fondo del foglio; 0 se non c'e'.
+    let keyboard: Double
+
+    /// `content`, `top` e `bottom`: il contenuto di adesso e i suoi margini sicuri. `whole`: il foglio da bordo a bordo.
+    /// `withoutKeyboard`: il contenuto come sarebbe senza tastiera. nil finche' non sono misurate.
+    init(content: Double, top: Double, bottom: Double, whole: Double?, withoutKeyboard: Double?) {
+        // Un punto di gioco: due misure della stessa altezza possono differire di una frazione.
+        if let whole, let withoutKeyboard, withoutKeyboard - content > 1 {
+            height = whole
+            safeBottom = max(0, whole - top - withoutKeyboard)
+            keyboard = whole - top - content
+        } else {
+            height = content + top + bottom
+            safeBottom = bottom
+            keyboard = 0
+        }
     }
 }
 

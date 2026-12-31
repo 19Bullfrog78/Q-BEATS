@@ -219,6 +219,7 @@ struct BackupView: View {
                     songs: songs,
                     setlists: setlists,
                     includeAudio: includeAudio,
+                    name: nil,
                     store: store
                 )
                 let url = result.url

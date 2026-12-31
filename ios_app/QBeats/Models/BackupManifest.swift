@@ -24,7 +24,9 @@ struct BackupManifest: Codable, Sendable {
     /// Lo scarto dal GMT, in secondi, del telefono che ha fatto il backup, in quel momento. Lo scarto e non il nome del fuso:
     /// dice l'ora giusta su ogni telefono, senza cercare un nome in una tabella.
     var exportedAtSecondsFromGMT: Int? = nil
-    /// Il nome scritto dall'utente (171 B). Lo scrivera' la parte E: l'export di oggi lo lascia nil.
+    /// Il nome scritto dall'utente (171 B), quello di `BackupName.saved`; nil, e nel file la chiave non c'e', se non ne ha
+    /// scritto uno.
+    /// ⚠️ CORRETTO A478 — prima: «Lo scrivera' la parte E: l'export di oggi lo lascia nil.»
     var backupName: String? = nil
 
     // Runtime only — path to the extracted temp dir set by parse(), not serialized.

@@ -9,7 +9,8 @@ import Foundation
 //   - `AdmissibilityText`: «no songs», la riga di una canzone fuori misura; `ImportShortenedShow.without`: «Without #2 …»;
 //   - `BackupLeftOutBases.title`: «1 backing track left out»; `CatalogText`: «Not saved yet…», «This backup leaves out…»;
 //   - `ImportResultHeading`: le testate del risultato; `BackupMoment.day`: «28 Dec 2026».
-// Le usano le regole (`ImportPages`, `ImportResultPages`, `ExportPages`); le viste arrivano coi pezzi E2 ed E3.
+// Le usano le regole (`ImportPages`, `ImportResultPages`, `ExportPages`) e le viste dei due fogli.
+// ⚠️ CORRETTO A478 — prima: «le viste arrivano coi pezzi E2 ed E3».
 
 /// Quante voci sono scelte, su quante. Dove non si sceglie valgono tutte (`init(all:)`).
 struct BackupTally: Equatable, Sendable {
@@ -45,6 +46,18 @@ enum BackupPageText {
     static let back = "Back"
     /// Com'e' oggi nei due fogli (CD013 _3 A1, firmato il 17/12); resta in CD025 _7 §2.8.
     static let all = "All"
+
+    // MARK: A478, par. 2.5 — «Export backup»
+
+    /// La barra e il tasto: come nel foglio di prima.
+    static let exportBackup = "Export backup"
+    static let export = "Export"
+    /// Il campo vuoto. TESTO CD020 §8, 1, firmato da Mauro il 22/12.
+    static let backupNameHint = "Backup name (optional)"
+    /// Per la voce, il campo. TESTO CD020 §8, 3, firmato il 22/12.
+    static let spokenBackupName = "Backup name, optional"
+    /// Per la voce, la ×. TESTO CD020 §8, 4, firmato il 22/12.
+    static let spokenClearName = "Clear name"
 
     // MARK: 2.2 — la scelta (183 A): `ImportSheetChoice.keep` e `.replace`
 

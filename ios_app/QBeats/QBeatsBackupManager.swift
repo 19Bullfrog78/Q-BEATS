@@ -83,8 +83,11 @@ enum QBeatsBackupManager {
         songs: [Song],
         setlists: [Setlist],
         includeAudio: Bool,
+        name: String?,
         store: QBeatsStore
     ) async throws -> BackupExportResult {
+        // A478 (31/12/2026; mandato A478, par. 4) — `name` e' il nome come lo ha scritto l'utente: nel manifesto va quello di
+        // `BackupName.saved`, nel nome del file quello di `BackupFileName.make`. nil: il backup e' quello di prima.
         // A464 SEGUITO 2 (seguito 2, 2.4) — ⚠️ CORRETTO A464 seguito 2: prima rendeva solo il file («-> URL»); ora rende
         // anche le canzoni la cui base non e' entrata, per la riga del foglio del backup dopo l'export.
         // A443 (28/11/2026, par. 2.7) — prima di tutto aspetta il caricamento; con la scrittura niente l'export si
@@ -229,19 +232,22 @@ enum QBeatsBackupManager {
                 songs: entries,
                 setlists: setlists.map { BackupSetlistEntry(setlist: $0) },
                 backtracks: backtrackEntries,
-                exportedAtSecondsFromGMT: moment.secondsFromGMT
+                exportedAtSecondsFromGMT: moment.secondsFromGMT,
+                backupName: BackupName.saved(name)
             )
             try makeEncoder().encode(manifest)
                 .write(to: tempBase.appendingPathComponent("manifest.json"))
             logger.info("export — manifest.json written")
 
             // ZIP → .qbeats
+            // A478: se l'utente ha dato un nome, «Milano - AAAA-MM-GG_hh-mm-ss.qbeats».
             // A464 (mandato A464, par. 2.8) — il nome porta anche l'ora: «QBeats_AAAA-MM-GG_hh-mm-ss.qbeats», ora locale
             // del telefono (Models/LibraryAside.swift, `BackupFileName`). Un secondo backup dello stesso giorno non prende
             // piu' il nome del primo.
             // ⚠️ CORRETTO A464 — prima: «.appendingPathComponent("QBeats_\(formattedDate()).qbeats")», con la sola data.
             let outputURL = fm.temporaryDirectory
-                .appendingPathComponent(BackupFileName.make(date: moment.date, timeZone: moment.timeZone))
+                .appendingPathComponent(BackupFileName.make(date: moment.date, timeZone: moment.timeZone,
+                                                              name: name))
             if fm.fileExists(atPath: outputURL.path) {
                 try fm.removeItem(at: outputURL)
             }

@@ -87,7 +87,8 @@ struct BackupMoment: Equatable, Sendable {
 
 // MARK: - Il nome
 
-/// Il nome che l'utente ha dato al backup (171 B). Lo scrivera' la parte E; qui si legge.
+/// Il nome che l'utente da' al backup (171 B): come si tiene mentre si scrive, come va nel backup, come si legge.
+/// ⚠️ CORRETTO A478 — prima: «Il nome che l'utente ha dato al backup (171 B). Lo scrivera' la parte E; qui si legge.»
 enum BackupName {
     /// I caratteri (`Character`) che si mostrano; da 31 in su i primi 30 e «…» (CD020 §4; VERIFICA_REFEREE_CD020, par. 3).
     static let limit = 30
@@ -96,8 +97,7 @@ enum BackupName {
     /// tolgono.
     static func shown(_ written: String?) -> String? {
         guard let written else { return nil }
-        let oneLine = String(written.map { $0.isNewline ? " " : $0 })
-        let name = oneLine.trimmingCharacters(in: .whitespaces)
+        let name = oneLine(written).trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return nil }
         guard name.count > limit else { return name }
         return String(name.prefix(limit)) + CatalogDeletion.ellipsis
@@ -105,4 +105,38 @@ enum BackupName {
 
     /// Per la voce, nel foglio dell'import: «Backup name, Milano» (CD020 §7). `name` e' quello di `shown`.
     static func spokenInSheet(_ name: String) -> String { "Backup name, " + name }
+
+    // A478 (31/12/2026; mandato A478, par. 3 b e 3 c; CD020 §2) — il campo di «Export backup».
+
+    /// Quello che il campo tiene di quello che c'e' scritto: su una riga, al massimo `limit` caratteri. `kept` e' il nome di
+    /// prima: se era gia' pieno e il testo nuovo e' lui con qualcosa in piu', in un punto qualunque, resta lui; se no i primi
+    /// `limit`.
+    static func typed(_ written: String, after kept: String) -> String {
+        let new = oneLine(written)
+        guard new.count > limit else { return new }
+        if kept.count == limit, isAddition(new, to: kept) { return kept }
+        return String(new.prefix(limit))
+    }
+
+    /// Il nome che si scrive nel backup: senza gli spazi in testa e in coda, per il resto com'e'; nil se non resta niente
+    /// (decisione del referee del 22/12: CD020 §3 li toglie solo dal nome del file).
+    static func saved(_ typed: String?) -> String? {
+        guard let name = typed?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return name
+    }
+
+    /// Un a capo vale uno spazio.
+    private static func oneLine(_ written: String) -> String {
+        String(written.map { $0.isNewline ? " " : $0 })
+    }
+
+    /// `new` e' `old` con un pezzo in piu'. Si guardano gli scalari e non i caratteri: un pezzo messo accanto a un'emoji puo'
+    /// unirsi a lei, e i caratteri intorno non sarebbero piu' gli stessi.
+    private static func isAddition(_ new: String, to old: String) -> Bool {
+        let new = Array(new.unicodeScalars), old = Array(old.unicodeScalars)
+        guard new.count > old.count else { return false }
+        let head = zip(new, old).prefix { $0 == $1 }.count
+        let tail = zip(new.reversed(), old.reversed()).prefix { $0 == $1 }.count
+        return head + tail >= old.count
+    }
 }
