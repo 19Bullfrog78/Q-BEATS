@@ -86,7 +86,8 @@ struct ImportResultFirstPage: Equatable, Sendable {
 
 /// La pagina «Audio» del risultato.
 struct ImportResultAudioPage: Equatable, Sendable {
-    /// In ambra, in cima: «1 backing track not imported».
+    /// In grigio, in cima: «1 backing track not imported».
+    /// ⚠️ CORRETTO A477 (31/12/2026; mandato A477, par. 5.2; CD025 _7) — prima: «In ambra, in cima».
     let note: BackupPageLine
     /// Le canzoni rimaste senza base.
     let rows: [BackupPageRow]

@@ -10,9 +10,9 @@ import os
 // (CD025 _7). Prima: «Che cosa dice il foglio lo rende `ImportSheetContent`»; «i pezzi sono in UI/Components
 // (BackupSheetKit, BackupSheetNotices, ImportSheetPieces)».
 // Qui solo lo stato, i tocchi e l'ordine dei pezzi. Che cosa dicono la prima pagina e le tre dietro lo rende `ImportPages`,
-// se il foglio e' aperto, se aspetta o se rifiuta `ImportSheetGate`, il risultato `ImportResultSummary`, le regole della
-// vista `BackupSheetRules` (Models); i pezzi sono in UI/Components (BackupPageKit, BackupPageRows, ImportPageViews; per il
-// risultato ancora BackupSheetNotices e ImportSheetPieces).
+// il risultato e le sue `ImportResultPages`, se il foglio e' aperto, se aspetta o se rifiuta `ImportSheetGate`, le regole
+// della vista `BackupSheetRules` (Models); i pezzi sono in UI/Components (BackupPageKit, BackupPageRows, ImportPageViews,
+// ImportResultSheet).
 struct ImportView: View {
     let manifest: BackupManifest
     @ObservedObject var store: QBeatsStore
@@ -35,7 +35,7 @@ struct ImportView: View {
     @State private var importResult: ImportResult? = nil
     @State private var importError: String? = nil
     @State private var loggedState: String? = nil
-    /// La pagina dietro aperta (par. 4.2); quella che si vede davvero la dice `shownPage`.
+    /// La pagina dietro aperta (par. 4.2 e 5.1); si vede solo se `pageContent` ha che cosa metterci.
     @State private var opened: OpenPage? = nil
     @State private var isInfoShown = false
     /// La barra della prima pagina e quella di una pagina dietro, per VoiceOver.
@@ -57,7 +57,7 @@ struct ImportView: View {
     // MARK: Che cosa si vede (par. 3.2)
 
     private enum Phase {
-        case result(ImportResultSummary)
+        case result(ImportResultPages)
         /// Il ripristino di questo backup in corso: il foglio del rifiuto com'era. La libreria diventa scrivibile prima della
         /// fine: le liste non devono comparire.
         case restoring
@@ -78,14 +78,21 @@ struct ImportView: View {
     /// Una pagina dietro, e l'ordine delle sue righe deciso quando si e' aperta (187 A).
     private struct OpenPage {
         let page: ImportSheetPage
+        /// nil dove l'ordine e' quello della regola.
         let order: BackupListOrder?
+
+        func arranged(_ list: BackupListPage) -> BackupListPage { order?.arranged(list) ?? list }
     }
 
     /// Che cosa c'e' in una pagina dietro.
     private enum PageContent {
         case toImport(BackupListPage)
         case versions(ImportVersionsPage, ImportPages)
-        case cantImport([BackupPageRow])
+        /// «Can't import» e «Not imported»: solo le righe.
+        case rows([BackupPageRow])
+        /// Il risultato: non si sceglie.
+        case result(BackupListPage)
+        case audio(ImportResultAudioPage)
     }
 
     private var gate: ImportSheetGate {
@@ -94,8 +101,12 @@ struct ImportView: View {
     }
 
     private var phase: Phase {
-        if let restored = restoreSession.result(for: manifest) { return .result(restored.summary(isRestore: true)) }
-        if let importResult { return .result(importResult.summary(isRestore: false)) }
+        if let restored = restoreSession.result(for: manifest) {
+            return .result(ImportResultPages(summary: restored.summary(isRestore: true), items: restored.items))
+        }
+        if let importResult {
+            return .result(ImportResultPages(summary: importResult.summary(isRestore: false), items: importResult.items))
+        }
         if restoreSession.isRestoring(manifest) { return .restoring }
         if let frozen { return .importing(frozen) }
         switch gate {
@@ -118,38 +129,42 @@ struct ImportView: View {
         // Una volta per disegno.
         let phase = self.phase
         let first = phase.pages?.firstPage()
-        let shown = shownPage(phase, first)
-        let content = shown.flatMap { pageContent($0, phase) }
+        let content = pageContent(phase, first)
+        let shown = content == nil ? nil : opened?.page
         let isInfoOpen = isInfoShown && shown == nil && frozen == nil && first?.appSettings != nil
         let stateLabel = isGateShown ? gate.logLabel : nil
         let mustOpen = isGateShown && gate == .open && baseFiles == nil
         GeometryReader { geo in
             let sf = geo.size.width / 390      // scaleFactor, come negli altri schermi
-            if case .result(let summary) = phase {
-                ImportSheetResult(summary: summary, bottomInset: geo.safeAreaInsets.bottom, sf: sf) { dismiss() }
-            } else {
-                let isLow = BackupSheetRules.isLow(
-                    height: Double(geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom), sf: Double(sf))
-                ZStack {
-                    // Resta montata sotto la pagina dietro: al ritorno e' dov'era. Coperta, non si tocca e non si legge
-                    // (https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:) e
-                    // https://developer.apple.com/documentation/swiftui/view/accessibilityhidden(_:), iOS 14).
-                    firstLayer(phase, first, isInfoOpen: isInfoOpen, isLow: isLow, safeBottom: geo.safeAreaInsets.bottom,
-                               sf: sf)
-                        .allowsHitTesting(shown == nil)
-                        .accessibilityHidden(shown != nil)
-                    // Si muove solo la pagina: la prima sta in un altro strato.
-                    ZStack {
-                        if let shown, let content {
-                            pageLayer(shown, content, sf)
-                                .transition(.move(edge: .trailing))
-                        }
+            let safeBottom = geo.safeAreaInsets.bottom
+            let isLow = BackupSheetRules.isLow(height: Double(geo.size.height + geo.safeAreaInsets.top + safeBottom),
+                                               sf: Double(sf))
+            ZStack {
+                // Resta montata sotto la pagina dietro: al ritorno e' dov'era. Coperta, non si tocca e non si legge
+                // (https://developer.apple.com/documentation/swiftui/view/allowshittesting(_:) e
+                // https://developer.apple.com/documentation/swiftui/view/accessibilityhidden(_:), iOS 14).
+                Group {
+                    // Il risultato e' un'altra vista: comincia dall'alto (par. 5.4).
+                    if case .result(let pages) = phase {
+                        ImportResultSheet(page: pages.firstPage(), titleFocus: $isFirstTitleFocused, safeBottom: safeBottom,
+                                          isLow: isLow, sf: sf, onOpen: { open($0, pages) }, onClose: { dismiss() })
+                    } else {
+                        firstLayer(phase, first, isInfoOpen: isInfoOpen, isLow: isLow, safeBottom: safeBottom, sf: sf)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: Self.pageSeconds), value: shown)
                 }
-                .backupPageTextLimit()
+                .allowsHitTesting(shown == nil)
+                .accessibilityHidden(shown != nil)
+                // Si muove solo la pagina: la prima sta in un altro strato.
+                ZStack {
+                    if let shown, let content {
+                        pageLayer(shown, content, sf)
+                            .transition(.move(edge: .trailing))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: Self.pageSeconds), value: shown)
             }
+            .backupPageTextLimit()
         }
         // Una pagina che non c'e' piu' non torna da sola se la sua riga ricompare (par. 4.2).
         .onChange(of: opened != nil && shown == nil) { isGone in
@@ -331,23 +346,32 @@ struct ImportView: View {
         }
     }
 
-    // MARK: Le pagine dietro (mandato A477, par. 4.2 e 4.7-4.9)
+    // MARK: Le pagine dietro (mandato A477, par. 4.2, 4.7-4.9 e 5.2)
 
-    /// Quella aperta, finche' lo stato e' «aperto» e la prima pagina ha la sua riga.
-    private func shownPage(_ phase: Phase, _ first: ImportFirstPage?) -> ImportSheetPage? {
-        guard let page = opened?.page, case .open = phase, let first, page.isThere(in: first) else { return nil }
-        return page
-    }
-
-    private func pageContent(_ page: ImportSheetPage, _ phase: Phase) -> PageContent? {
-        guard let pages = phase.pages else { return nil }
-        switch page {
-        case .toImport:
-            let list = pages.toImport()
-            return .toImport(opened?.order?.arranged(list) ?? list)
-        case .versions: return .versions(pages.versions(phoneTimeZone: .current), pages)
-        case .cantImport: return .cantImport(pages.cantImport())
-        case .imported, .replaced, .kept, .notImported, .audio: return nil
+    /// La pagina aperta; nil se non ce n'e' o se non c'e' piu'. Prima di «Import» vale finche' lo stato e' «aperto» e la prima
+    /// pagina ha la sua riga; quelle del risultato solo col risultato, che non cambia piu'.
+    private func pageContent(_ phase: Phase, _ first: ImportFirstPage?) -> PageContent? {
+        guard let opened else { return nil }
+        switch phase {
+        case .open(let pages):
+            guard let first, opened.page.isThere(in: first) else { return nil }
+            switch opened.page {
+            case .toImport: return .toImport(opened.arranged(pages.toImport()))
+            case .versions: return .versions(pages.versions(phoneTimeZone: .current), pages)
+            case .cantImport: return .rows(pages.cantImport())
+            case .imported, .replaced, .kept, .notImported, .audio: return nil
+            }
+        case .result(let pages):
+            switch opened.page {
+            case .imported: return .result(opened.arranged(pages.imported()))
+            case .replaced: return .result(opened.arranged(pages.replaced()))
+            case .kept: return .result(pages.keptYours())
+            case .notImported: return .rows(pages.notImported())
+            case .audio: return pages.audio().map { .audio($0) }
+            case .toImport, .versions, .cantImport: return nil
+            }
+        case .restoring, .importing, .waiting, .refused:
+            return nil
         }
     }
 
@@ -380,16 +404,34 @@ struct ImportView: View {
                         }
                     }
                 })
-            case .cantImport(let rows):
+            case .rows(let rows):
                 BackupPageSpace(height: BackupRowMetrics.aboveRowsAlone, sf: sf)
                 BackupPageRowsView(rows: rows, onTap: nil, sf: sf)
+            case .result(let list):
+                BackupListPageRows(page: list, onTap: nil, onTapAll: nil, sf: sf)
+            case .audio(let audio):
+                BackupPageNote(line: audio.note, sf: sf)
+                BackupPageSpace(height: BackupRowMetrics.belowNote, sf: sf)
+                BackupPageRowsView(rows: audio.rows, onTap: nil, sf: sf)
             }
         }
     }
 
     private func open(_ page: ImportSheetPage, _ pages: ImportPages) {
+        open(page, order: page == .toImport ? BackupListOrder(opening: pages.toImport()) : nil)
+    }
+
+    private func open(_ page: ImportSheetPage, _ pages: ImportResultPages) {
+        switch page {
+        case .imported: open(page, order: BackupListOrder(opening: pages.imported()))
+        case .replaced: open(page, order: BackupListOrder(opening: pages.replaced()))
+        case .kept, .notImported, .audio, .toImport, .versions, .cantImport: open(page, order: nil)
+        }
+    }
+
+    private func open(_ page: ImportSheetPage, order: BackupListOrder?) {
         guard frozen == nil, opened == nil else { return }
-        opened = OpenPage(page: page, order: page == .toImport ? BackupListOrder(opening: pages.toImport()) : nil)
+        opened = OpenPage(page: page, order: order)
         os_log("[Q-BEATS][IMPORT] foglio pagina:%{public}@", log: .default, type: .default, page.rawValue)
     }
 
@@ -463,45 +505,5 @@ struct ImportView: View {
             }
             frozen = nil
         }
-    }
-}
-
-// MARK: - Il risultato (par. 4.1; CD021 _2 §2, CD013 _3 A3)
-
-/// Niente barra. La testata e le righe scorrono sopra «Close», che sta fermo.
-private struct ImportSheetResult: View {
-    let summary: ImportResultSummary
-    /// Il fondo sicuro del telefono, in punti.
-    let bottomInset: CGFloat
-    let sf: CGFloat
-    let onClose: () -> Void
-
-    var body: some View {
-        let heading = summary.heading
-        let rows = summary.rows
-        VStack(spacing: 0) {
-            ImportSheetScroll(sf: sf) {
-                VStack(spacing: 0) {
-                    ImportSheetHeadline(systemIcon: heading.systemIcon, title: heading.title, tone: heading.tone, sf: sf)
-                        .padding(.top, ImportSheetMetrics.aboveResult * sf)
-                        .padding(.bottom, ImportSheetMetrics.belowHeadline * sf)
-                    ForEach(rows.indices, id: \.self) { index in
-                        let row = rows[index]
-                        BackupSheetLine(systemIcon: row.systemIcon, text: row.text, sub: row.sub,
-                                        tone: row.isAmber ? .amber : .normal, isIndented: row.isIndented,
-                                        showsRule: index > 0, sf: sf)
-                    }
-                }
-            }
-            CardButton(title: ImportSheetText.close, role: .safe, sf: sf, action: onClose)
-                .padding(.horizontal, BackupSheetMetrics.side * sf)
-                .padding(.top, BackupSheetSpacing.belowCard * sf)
-                .padding(.bottom, closeBottom - bottomInset)
-        }
-    }
-
-    /// Dal fondo dello schermo: 34, mai sotto il fondo sicuro e mai meno di 16.
-    private var closeBottom: CGFloat {
-        max(ImportSheetMetrics.closeBottom * sf, bottomInset, ImportSheetMetrics.closeBottomMin)
     }
 }

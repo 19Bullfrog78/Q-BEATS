@@ -27,6 +27,7 @@ enum BackupRowMetrics {
     // La pagina
     static let belowLastRow: CGFloat = 16         // mandato A477, par. 2.12
     static let aboveRowsAlone: CGFloat = 16       // mandato A477, par. 4.9: le righe senza testata, sotto il filo
+    static let belowNote: CGFloat = 8             // mandato A477, par. 5.2: le righe di «Audio», sotto la frase
 }
 
 // MARK: - Il cerchio (.ck)

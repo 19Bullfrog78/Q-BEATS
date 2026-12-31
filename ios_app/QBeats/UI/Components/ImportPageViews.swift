@@ -11,6 +11,7 @@ enum ImportPageMetrics {
     static let resultCheck: CGFloat = 28          // .ttl svg, la spunta
     static let resultIcon: CGFloat = 26           // .ttl svg, «=» e il triangolo
     static let whiteIconOpacity: Double = 0.86    // «=»
+    static let aboveNotSaved: CGFloat = 14        // R1, «Not saved yet…» sotto la barra
 
     // Chi e' il backup (.big, .ex)
     static let aboveName: CGFloat = 8             // .big
