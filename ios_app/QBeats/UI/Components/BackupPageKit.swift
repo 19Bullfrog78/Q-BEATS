@@ -569,7 +569,8 @@ struct BackupPageFooter: View {
 // MARK: - Lo scorrimento della prima pagina
 
 /// Il contenuto sopra il tasto. In cima alla fascia del tasto un filo, solo quando il contenuto continua sotto
-/// (`ListContinuesBelow.continuesBelow`). Il modo di misurare i due fondi e' quello di `ImportSheetScroll`.
+/// (`ListContinuesBelow.continuesBelow`). Il modo di misurare i due fondi e' quello di `BackupPageScroll`.
+/// ⚠️ CORRETTO A479 (31/12/2026) — prima: «`ImportSheetScroll`».
 struct BackupFirstPageScroll<Content: View>: View {
     let sf: CGFloat
     private let content: Content
@@ -904,10 +905,10 @@ private struct BackupInfoBubbleLayout: Layout {
 
 // MARK: - L'attesa
 
-/// La rotella e «Loading library…», al centro dello spazio che chi monta le da', dopo mezzo secondo: e' `BackupSheetWaiting` con
-/// la scritta di questi fogli. Se il pezzo sparisce prima non succede niente: SwiftUI annulla `task` quando la vista se ne va
+/// La rotella e «Loading library…», al centro dello spazio che chi monta le da', dopo mezzo secondo. Se il pezzo sparisce prima non succede niente: SwiftUI annulla `task` quando la vista se ne va
 /// (https://developer.apple.com/documentation/swiftui/view/task(name:priority:file:line:_:), iOS 15) e `Task.sleep` annullato
 /// lancia un errore (https://developer.apple.com/documentation/swift/task/sleep(for:tolerance:clock:), iOS 16).
+/// ⚠️ CORRETTO A479 (31/12/2026) — prima: «e' `BackupSheetWaiting` con la scritta di questi fogli».
 struct BackupPageWaiting: View {
     let sf: CGFloat
 
@@ -966,8 +967,9 @@ private struct BackupPageWaitingLayout: Layout {
     }
 }
 
-/// `UIActivityIndicatorView.Style.large`, come in `BackupSheetWaiting`
+/// `UIActivityIndicatorView.Style.large`
 /// (https://developer.apple.com/documentation/uikit/uiactivityindicatorview/style-swift.enum/large, iOS 13).
+/// ⚠️ CORRETTO A479 (31/12/2026) — prima: «come in `BackupSheetWaiting`».
 private struct BackupPageLargeSpinner: UIViewRepresentable {
     func makeUIView(context: Context) -> UIActivityIndicatorView {
         let spinner = UIActivityIndicatorView(style: .large)

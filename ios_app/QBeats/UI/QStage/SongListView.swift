@@ -326,8 +326,9 @@ private struct SongCard: View {
 /// `Text` e il pezzo che non e' l'ultimo porta il suo « ·». Per VoiceOver la riga e' una sola, col testo intero. Il
 /// carattere e il colore arrivano dalla vista che la contiene; `tracking` e' la spaziatura delle lettere. La usano la
 /// lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e i pezzi dei due fogli del backup, dentro
-/// UI/Components: BackupSheetKit.swift e BackupSheetNotices.swift (le schede, la levetta e la riga dei fogli, che fa anche il
-/// risultato dell'import) e ImportSheetPieces.swift (il giorno del backup e il conto).
+/// UI/Components: BackupPageKit.swift (una riga di una pagina) e ImportPageViews.swift (il giorno del backup e il conto).
+/// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — prima: «BackupSheetKit.swift e BackupSheetNotices.swift … e
+/// ImportSheetPieces.swift».
 /// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima, fra chi la usa: «il risultato dell'import (`ImportView`)».
 /// ⚠️ CORRETTO A473 — prima: «La usano la lista di Q-Stage, la testata dell'editor della canzone (`SongEditorView`) e il
 /// risultato dell'import (`ImportView`).»

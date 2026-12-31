@@ -53,16 +53,24 @@ enum A476 {
                         choices: choices ?? opening, backupBaseFiles: files)
         }
 
-        /// Il foglio di oggi, con le stesse scelte.
-        func sheet(_ choices: ImportSheetChoices) -> ImportSheetContent {
-            ImportSheetContent.make(manifest: manifest, phoneSongs: phone.songs, phoneSetlists: phone.shows,
-                                    choices: choices, backupBaseFiles: files)
-        }
-
         func plan(_ choices: ImportSheetChoices) -> BackupImportPlan {
             BackupImportPlan.make(manifest: manifest, songIDs: choices.songIDs, setlistIDs: choices.setlistIDs,
                                   replaceSongIDs: choices.replaceSongIDs, replaceSetlistIDs: choices.replaceSetlistIDs,
                                   phoneSongs: phone.songs, phoneSetlists: phone.shows)
+        }
+
+        /// Le canzoni che entrano con questo piano e restano senza base (A479: prima lo diceva `songsLosingBase`).
+        func losingBase(_ plan: BackupImportPlan, includeAudio: Bool) -> [Song] {
+            ImportSheetContent.bases(entering: plan.admittedEntries, includeAudio: includeAudio,
+                                     phoneBaseNames: Set(phone.songs.compactMap(\.backtrackFilename)),
+                                     replacedBaseNames: plan.replacedBaseNames, backupBaseFiles: files).losing
+        }
+
+        /// Lo stesso backup, riaperto dopo averlo importato con queste scelte.
+        func reopened(after choices: ImportSheetChoices, name: String) -> Backup {
+            let contents = A476.importing(self, choices).contents
+            return Backup(name: name, manifest: manifest, phone: Phone(songs: contents.songs, shows: contents.setlists),
+                          files: files)
         }
     }
 
@@ -124,9 +132,11 @@ enum A476 {
         return backup(m, Phone(songs: [same]), name: "A475 base non portata")
     }
 
-    // MARK: Tutti i casi insieme (i nomi e i casi di `everything` in FoglioImportA474Tests)
+    // MARK: Tutti i casi insieme (A479: prima c'era anche in FoglioImportA474Tests)
 
-    static func everything() -> Backup {
+    /// `sameTwinNames`: com'era nelle prove di A474. Le due gemelle nominano la base con le stesse lettere, e la seconda sul
+    /// telefono non c'e'.
+    static func everything(sameTwinNames: Bool = false) -> Backup {
         func mine(_ song: Song, base: String?) -> Song { A476.song("Mia " + song.name, id: song.id, bpm: 77, base: base) }
         let same = song("Uguale", base: "uguale.wav")
         let keepsBase = song("Stessa base", base: "Stessa.wav"), otherBase = song("Altra base", base: "sua.wav")
@@ -134,20 +144,69 @@ enum A476 {
         let new = song("Nuova", base: "nuova.wav"), missing = song("Nuova senza file", base: "manca.wav")
         let taken = song("Base di un'altra", base: "ALTRA.wav"), bare = song("Nuda")
         let out = song("Fuori", bpm: 900, base: "fuori.wav"), outHere = song("Fuori ma qui", bpm: 901)
-        let twinA = song("Gemella A", base: "due.wav"), twinB = song("Gemella B", base: "DUE.wav")
+        let twinA = song("Gemella A", base: "due.wav"), twinB = song("Gemella B", base: sameTwinNames ? "due.wav" : "DUE.wav")
         let path = song("Percorso", base: "../songs.json")
         let songs = [same, keepsBase, otherBase, otherMissing, noBase, new, missing, taken, bare, out, outHere, twinA, twinB, path]
         let sameShow = show("Show uguale", [same.id]), otherShow = show("Show diverso", [same.id, new.id, out.id])
         let shows = [sameShow, otherShow, show("Tutte", songs.map(\.id)), show("Solo fuori", [out.id]),
                      show("", [missing.id, UUID(), bare.id, missing.id]), show("Vuoto", [])]
-        let phone = Phone(songs: [same, mine(keepsBase, base: "stessa.wav"), mine(otherBase, base: "mia.wav"),
+        var phone = Phone(songs: [same, mine(keepsBase, base: "stessa.wav"), mine(otherBase, base: "mia.wav"),
                                   mine(otherMissing, base: "mia2.wav"), mine(noBase, base: "persa.wav"),
-                                  song("Altra del telefono", base: "altra.wav"), song("Mia", id: outHere.id),
-                                  mine(twinB, base: "mia3.wav")],
+                                  song("Altra del telefono", base: "altra.wav"), song("Mia", id: outHere.id)],
                           shows: [sameShow, show("Mio", [], id: otherShow.id)])
+        if !sameTwinNames { phone.songs.append(mine(twinB, base: "mia3.wav")) }
         return backup(manifest(songs, shows, settings: true), phone,
                       files: ["uguale.wav", "Stessa.wav", "sua.wav", "nuova.wav", "ALTRA.wav", "fuori.wav", "due.wav", "DUE.wav"],
-                      name: "tutto insieme")
+                      name: sameTwinNames ? "tutto insieme, A474" : "tutto insieme")
+    }
+
+    // MARK: I backup di `FoglioEImportA474Tests` (A479: prima stavano la')
+
+    /// Il file del collaudo di A472, PROVA_A472_1_BACKUP.qbeats: sei canzoni, una fuori misura e senza nome, una base che c'e'
+    /// e una il cui file manca, due show, uno senza nome. Poi il passo 3: lo stesso backup riaperto, dopo averlo importato
+    /// senza «A472 Due»; e con «A472 Uno» portata a 101 sul telefono.
+    static func stepThree() -> [Backup] {
+        let uno = song("A472 Uno", bpm: 100), due = song("A472 Due", bpm: 110), tre = song("A472 Tre")
+        let base = song("A472 Base", base: "a472_base.wav"), missing = song("A472 Senza file", base: "a472_manca.wav")
+        let songs = [uno, due, tre, base, missing, song("", bpm: 640)]
+        let first = backup(manifest(songs, [show("A472 Show", songs.map(\.id)), show("", [uno.id, due.id])]),
+                           files: ["a472_base.wav"], name: "A472 file 1, telefono vuoto")
+        var choices = first.opening
+        choices.songIDs.remove(due.id)
+        let again = first.reopened(after: choices, name: "A472 passo 3, riaperto")
+        XCTAssertEqual(again.phone.songs.map(\.name), ["A472 Uno", "A472 Tre", "A472 Base", "A472 Senza file"])
+        var phone = again.phone
+        phone.songs[0].sections[0].bpm = 101
+        return [first, again, Backup(name: "A472 passo 3, Uno a 101", manifest: first.manifest, phone: phone, files: first.files)]
+    }
+
+    /// Il passo 4: due show diversi con lo stesso id, come li rende `BackupDoubles`, prima e dopo il primo import.
+    static func stepFour() -> [Backup] {
+        let quattro = song("A472 Quattro"), a = show("A472 Doppio A", [quattro.id])
+        let doubled = manifest([quattro], [a, show("A472 Doppio B", [quattro.id], id: a.id)])
+        guard case .accepted(let cleaned) = BackupDoubles.check(doubled) else {
+            XCTFail("il file va accettato")
+            return []
+        }
+        XCTAssertEqual(Set(cleaned.manifest.setlists.map(\.setlist.id)).count, 2)
+        let before = backup(cleaned.manifest, files: [], name: "A472 passo 4, prima")
+        return [before, before.reopened(after: before.opening, name: "A472 passo 4, dopo")]
+    }
+
+    /// A475 (mandato A475, par. 2.1) — la levetta non c'e': l'audio solo di una uguale, o solo di una fuori misura, e una nuova
+    /// che nomina una base che il backup non porta; poi un backup senza nessun audio.
+    static func withoutSwitch() -> [Backup] {
+        let same = song("Uguale con la base", base: "uguale.wav"), out = song("Fuori", bpm: 900, base: "fuori.wav")
+        let missing = song("Base non portata", base: "assente.wav"), silent = song("Zitta", base: "assente.wav")
+        let both = show("Con le due", [missing.id, out.id])
+        func carrying(_ other: Song) -> BackupManifest {
+            var m = manifest([other], [both])
+            m.songs.append(BackupSongEntry(song: missing, audioFilename: nil))
+            return m
+        }
+        return [backup(carrying(same), Phone(songs: [same]), name: "A475, audio di una uguale"),
+                backup(carrying(out), name: "A475, audio di una fuori misura"),
+                backup(manifest([silent, song("Nuda")], audio: false), name: "A475, nessun audio")]
     }
 
     /// Le scelte da provare su ogni backup: com'e' aperto, l'audio spento, niente, tutto «Backup», meta' e meta', e ogni id in
@@ -180,11 +239,16 @@ enum A476 {
     /// I backup su cui girano le prove che mettono insieme le pagine e l'import.
     static func backups() -> [Backup] {
         let empty = everything()
-        return [misto().backup, basePersa(), everything(),
-                backup(empty.manifest, Phone(), files: empty.files, name: "tutto insieme, telefono vuoto")]
+        var out = [misto().backup, basePersa(), everything(),
+                   backup(empty.manifest, Phone(), files: empty.files, name: "tutto insieme, telefono vuoto"),
+                   everything(sameTwinNames: true)]
+        out += stepThree()
+        out += stepFour()
+        out += withoutSwitch()
+        return out
     }
 
-    // MARK: Il file assurdo (i valori di `testUnBackupAssurdoNonFermaLApp`, FoglioImportA474Tests)
+    // MARK: Il file assurdo (i valori del seguito 1 di A474)
 
     static func absurd() -> (songs: [Song], shows: [Setlist]) {
         var songs: [Song] = []
@@ -221,15 +285,18 @@ enum A476 {
         let notImported: [Song]
     }
 
-    /// La strada di `QBeatsBackupManager.importSelected` coi pezzi puri (come in FoglioImportA474Tests).
-    static func importing(_ backup: Backup, _ choices: ImportSheetChoices) -> Done {
+    /// La strada di `QBeatsBackupManager.importSelected` coi pezzi puri. `copyFails`: i file la cui copia non riesce;
+    /// `swapFails`: quelli il cui scambio non riesce (A479: prima in FoglioImportA474Tests).
+    static func importing(_ backup: Backup, _ choices: ImportSheetChoices, copyFails: Set<String> = [],
+                          swapFails: Set<String> = []) -> Done {
         let plan = backup.plan(choices)
         let decisions = BackupBaseRule.decide(entries: plan.admittedEntries, includeAudio: choices.includeAudio,
                                               phoneBaseNames: Set(backup.phone.songs.compactMap(\.backtrackFilename)),
                                               replacedBaseNames: plan.replacedBaseNames)
         let copied = Set(decisions.indices.filter { index in
-            decisions[index].filename.map { backup.files.contains($0) } ?? false
+            decisions[index].filename.map { backup.files.contains($0) && !copyFails.contains($0) } ?? false
         })
+        let inPlace = copied.filter { !swapFails.contains(decisions[$0].filename ?? "") }
         var contents = CatalogContents(songs: backup.phone.songs, setlists: backup.phone.shows, backtracks: [])
         let report = CatalogImportStep.apply(CatalogImportRequest(
             songs: BackupBaseRule.songs(plan.songsToAdd, decisions: decisions, copied: copied),
@@ -238,7 +305,7 @@ enum A476 {
         let notImported = BackupBaseRule.songsWithBaseNotImported(plan.songsToAdd, decisions: decisions,
                                                                   includeAudio: choices.includeAudio,
                                                                   replacedBaseNames: plan.replacedBaseNames,
-                                                                  report: report, inPlace: copied)
-        return Done(plan: plan, report: report, contents: contents, basesArrived: copied.count, notImported: notImported)
+                                                                  report: report, inPlace: inPlace)
+        return Done(plan: plan, report: report, contents: contents, basesArrived: inPlace.count, notImported: notImported)
     }
 }

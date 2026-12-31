@@ -352,32 +352,39 @@ final class A464Seguito2Tests: XCTestCase {
         Song(id: UUID(), name: name, sections: [], countIn: 0, backtrackFilename: base)
     }
 
+    /// A479 (mandato A479, par. 3.4) — prima la riga coi nomi (`BackupLeftOutBases.line`): adesso il conto e quali canzoni sono,
+    /// quando di nessuna base c'e' il file.
+    private func leftOut(_ songs: [Song]) -> (title: String, songs: [String]) {
+        let missing = BackupLeftOutBases.songsWithMissingBase(songs, includeAudio: true) { _ in false }
+        return (BackupLeftOutBases.title(count: missing.count), missing.map(CatalogDeletion.songName))
+    }
+
     func testBasiFuori_Una() {
-        let line = BackupLeftOutBases.line(for: [song("Highway Star", base: "hs.wav")])
-        XCTAssertEqual(line, BackupLeftOutBases.Line(title: "1 backing track left out", names: "Highway Star"))
+        let line = leftOut([song("Highway Star", base: "hs.wav")])
+        XCTAssertEqual(line.title, "1 backing track left out")
+        XCTAssertEqual(line.songs, ["Highway Star"])
     }
 
     func testBasiFuori_Due() {
-        let line = BackupLeftOutBases.line(for: [song("Highway Star", base: "hs.wav"), song("Odd Song", base: "os.wav")])
-        XCTAssertEqual(line, BackupLeftOutBases.Line(title: "2 backing tracks left out", names: "Highway Star, Odd Song"))
+        let line = leftOut([song("Highway Star", base: "hs.wav"), song("Odd Song", base: "os.wav")])
+        XCTAssertEqual(line.title, "2 backing tracks left out")
+        XCTAssertEqual(line.songs, ["Highway Star", "Odd Song"])
     }
 
     func testBasiFuori_Cinque() {
         let songs = ["Highway Star", "Odd Song", "Tre", "Quattro", "Cinque"].map { song($0, base: "\($0).wav") }
-        XCTAssertEqual(BackupLeftOutBases.line(for: songs),
-                       BackupLeftOutBases.Line(title: "5 backing tracks left out",
-                                               names: "Highway Star, Odd Song and 3 more"))
+        XCTAssertEqual(leftOut(songs).title, "5 backing tracks left out")
+        XCTAssertEqual(leftOut(songs).songs, ["Highway Star", "Odd Song", "Tre", "Quattro", "Cinque"], "nel loro ordine")
     }
 
     func testBasiFuori_SenzaNome() {
-        let line = BackupLeftOutBases.line(for: [song("  ", base: "x.wav"), song("Odd Song", base: "os.wav")])
-        XCTAssertEqual(line?.names, "Untitled song, Odd Song")
+        XCTAssertEqual(leftOut([song("  ", base: "x.wav"), song("Odd Song", base: "os.wav")]).songs, ["Untitled song", "Odd Song"])
     }
 
     func testBasiFuori_IncludeAudioSpentoONessunaFuori() {
         let songs = [song("Highway Star", base: "hs.wav"), song("Senza base", base: nil), song("Odd Song", base: "os.wav")]
         XCTAssertTrue(BackupLeftOutBases.songsWithMissingBase(songs, includeAudio: false) { _ in false }.isEmpty)
-        XCTAssertNil(BackupLeftOutBases.line(for: []))
+        XCTAssertEqual(leftOut([]).songs, [])
         XCTAssertTrue(BackupLeftOutBases.songsWithMissingBase(songs, includeAudio: true) { _ in true }.isEmpty)
         let missing = BackupLeftOutBases.songsWithMissingBase(songs, includeAudio: true) { $0 == "hs.wav" }
         XCTAssertEqual(missing.map(\.name), ["Odd Song"], "solo le canzoni con una base il cui file non c'e'")

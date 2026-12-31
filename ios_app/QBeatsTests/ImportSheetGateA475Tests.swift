@@ -84,10 +84,7 @@ final class ImportSheetGateA475Tests: XCTestCase {
 
     func testITestiDellaBarraEDelleLevette() {
         XCTAssertEqual([ImportSheetText.sheetTitle, ImportSheetText.cancel, ImportSheetText.importAction,
-                        ImportSheetText.close, ImportSheetText.appSettings, ImportSheetText.includeAudio,
-                        ImportSheetText.exportedOn],
-                       ["Import backup", "Cancel", "Import", "Close", "App settings", "Include audio", "Exported on"])
-        XCTAssertEqual(ImportSheetText.appSettingsNote,
-                       "Volumes, click mute, reminders. On: the backup's replace yours. Off: yours stay.")
+                        ImportSheetText.close, ImportSheetText.appSettings, ImportSheetText.exportedOn],
+                       ["Import backup", "Cancel", "Import", "Close", "App settings", "Exported on"])
     }
 }

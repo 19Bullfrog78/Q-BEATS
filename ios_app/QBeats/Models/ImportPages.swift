@@ -3,12 +3,13 @@ import Foundation
 // === A476 · FASE 1, MANDATO 6, PARTE C, PEZZO E1 (30/12/2026) — IL FOGLIO DELL'IMPORT A PAGINE, PRIMA DI «IMPORT» ===
 // Mandato A476, par. 4; CD025 _7 §0, §2 e §2 bis; VERIFICA_REFEREE_CD025-7, par. 3. Dal manifesto, dal telefono, dalle scelte
 // di adesso e dai nomi dei file delle basi: la prima pagina (`firstPage`) e le tre dietro (`toImport`, `versions`,
-// `cantImport`), ognuna per conto suo. Il foglio (il pezzo E2) rifa' `ImportPages` a ogni tocco e chiede solo la pagina che si
+// `cantImport`), ognuna per conto suo. Il foglio (`ImportView`) rifa' `ImportPages` a ogni tocco e chiede solo la pagina che si
 // vede. Niente disco, niente registro, niente SwiftUI.
 //
 // Una regola sola, quella di A474: i casi li decide `ImportSheetCases`; che cosa entra lo dice `BackupImportPlan.make`, gli
-// show accorciati `forecast(of:)`, le basi `BackupBaseRule.decide`; le scelte che valgono e «Import» acceso sono quelli del
-// foglio di oggi (`ImportSheetCases.effectiveChoices`, `ImportSheetContent.importIsOn`). Qui c'e' solo come si dice.
+// show accorciati `forecast(of:)`, le basi `BackupBaseRule.decide`; le scelte che valgono `ImportSheetCases.effectiveChoices`,
+// «Import» acceso `ImportSheetContent.importIsOn`. Qui c'e' solo come si dice.
+// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — prima: «(il pezzo E2)» e «sono quelli del foglio di oggi».
 
 /// La prima pagina.
 struct ImportFirstPage: Equatable, Sendable {
@@ -181,7 +182,8 @@ struct ImportPages {
                               shows: BackupPageSection.choosing(.shows, shows))
     }
 
-    /// «A475 Breve will be without it»: la regola del foglio di oggi (`ImportSheetContent.showNamesWithout`).
+    /// «A475 Breve will be without it»: quali show lo dice `ImportSheetContent.showNamesWithout`.
+    /// ⚠️ CORRETTO A479 — prima: «la regola del foglio di oggi».
     private func missingFrom(_ id: UUID) -> [BackupPageLine] {
         BackupPageText.willBeWithout(showNames: ImportSheetContent.showNamesWithout(id, plan: plan))
             .map { [BackupPageLine.named($0)] } ?? []
@@ -305,13 +307,14 @@ struct ImportPages {
                                  backupBaseFiles: backupBaseFiles)
     }
 
-    /// Le diverse che con «Backup» resterebbero nell'elenco di `songsLosingBase`. Chi e' gia' su «Backup» lo dicono le scelte
-    /// di adesso; per ognuna delle altre si chiede alla regola come se fosse su «Backup», con le altre scelte com'erano: una
+    /// Le diverse che con «Backup» resterebbero senza base (`ImportSheetContent.Bases.losing`). Chi e' gia' su «Backup» lo
+    /// dicono le scelte di adesso; per ognuna delle altre si chiede alla regola come se fosse su «Backup», con le altre scelte com'erano: una
     /// chiamata per canzone.
     /// Alla regola vanno solo le voci che entrano e le basi del telefono col nome uguale a quello del suo audio: `decide`
     /// guarda le altre voci e le altre basi soltanto per vedere se quel nome c'e' gia' (`comparisonKey`), quindi la risposta e'
     /// la stessa che con tutte, e duecento canzoni diverse non fanno duecento giri su duecento (`RegoleImportA476Tests` lo
     /// controlla scegliendo davvero «Backup»).
+    /// ⚠️ CORRETTO A479 — prima: «nell'elenco di `songsLosingBase`».
     private func songsLosingBaseWithBackup() -> Set<UUID> {
         var losing = Set(enteringBases().losing.map(\.id))
         let waiting = cases.differentSongs.filter { !effectiveChoices.replaceSongIDs.contains($0.entry.song.id) }

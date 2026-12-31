@@ -2,7 +2,8 @@ import Foundation
 
 // === A476 · FASE 1, MANDATO 6, PARTE C, PEZZO E1 (30/12/2026) — I PEZZI COMUNI ALLE PAGINE DEI DUE FOGLI DEL BACKUP ===
 // Mandato A476, par. 3; CD025 _7 §2. La riga di una pagina, la riga della prima pagina, la testata coi suoi conti e l'ordine
-// 187 A. Solo dati: il disegno arriva coi pezzi E2 (import) ed E3 (export).
+// 187 A. Solo dati: li disegnano BackupPageKit.swift e BackupPageRows.swift (UI/Components), per tutti e due i fogli.
+// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — prima: «il disegno arriva coi pezzi E2 (import) ed E3 (export)».
 
 /// Un testo com'e' a schermo e come si dice.
 struct BackupPageLine: Equatable, Sendable {

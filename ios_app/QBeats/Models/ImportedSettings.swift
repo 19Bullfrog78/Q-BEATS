@@ -40,15 +40,6 @@ enum ImportedSettingsLine: Equatable, Sendable {
     /// Nessun campo valido, o il file delle impostazioni non si legge.
     case notImported
 
-    // TESTO CD006 _3, §3, 6.5 — firmato da Mauro il 29/11/2026. Il punto in mezzo e' U+00B7.
-    var text: String {
-        switch self {
-        case .imported: return "Settings imported"
-        case .importedWithSkipped(let skipped): return "Settings imported \u{00B7} \(skipped) not valid, skipped"
-        case .notImported: return "Settings not imported: not valid"
-        }
-    }
-
     /// «La riga e' ambra solo se qualcosa e' saltato» (CD006 _3, 6.5).
     var isAmber: Bool { self != .imported }
 }

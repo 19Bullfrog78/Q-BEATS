@@ -17,6 +17,8 @@ import Foundation
 //     niente; c) gia' sul telefono, diversa: resta quella del telefono («Keep»), oppure quella del backup la sostituisce
 //     («Replace», gli id in `replaceSongIDs`); d) non sul telefono: entra se e' scelta, col suo id e col suo nome. Per gli
 //     show i casi sono b, c e d. Le copie rinominate non nascono piu';
+//     ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — «Keep» e «Replace», qui e sotto, sono i nomi nel codice: a
+//     schermo sono «This device» e «Backup»;
 //     ⚠️ CORRETTO A474 (28/12/2026; mandato A474, par. 5; CD022, 175 A) — prima: «Mine» e «Backup», qui e nei commenti
 //     sotto: sono i nomi di prima delle due voci. La regola e' la stessa;
 //   - nessuno show entra con canzoni che non ci sono, per qualunque motivo (`ImportShowTrim`); uno show che resta senza
@@ -54,13 +56,6 @@ struct ImportShortenedShow: Equatable, Sendable {
     let originalCount: Int
     let remainingCount: Int
     let removed: [ImportRemovedSong]
-
-    /// «Sagra · 11 of 12 songs»; lo show rimasto senza canzoni «Sagra · no songs»; senza nome «Untitled show · 11 of 12
-    /// songs».
-    /// ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.10) — prima: «Sagra · 11 of 12 songs», e basta.
-    var headline: String {
-        AdmissibilityText.showShortened(name: name, remaining: remainingCount, original: originalCount)
-    }
 
     /// «Without #5 Highway Star» (e le forme con due, tre o piu'; senza il nome, «Without #5»).
     var without: String {
@@ -232,7 +227,8 @@ struct BackupImportPlan {
     }
 
     // A474 (28/12/2026; mandato A474, par. 3.2) — in che caso sta ogni voce del backup lo decidono queste due funzioni, per
-    // il piano e per il foglio (`ImportSheetContent`): che cosa ne fanno le scelte dell'utente lo aggiunge chi chiama.
+    // il piano e per il foglio (`ImportSheetCases`): che cosa ne fanno le scelte dell'utente lo aggiunge chi chiama.
+    // ⚠️ CORRETTO A479 — prima: «(`ImportSheetContent`)».
     // ⚠️ CORRETTO A474 — prima: una sola `importCase`, privata, che riceveva anche la spunta e la scelta e rendeva «tenuta» e
     // «non scelta», e il controllo della misura scritto dentro `make`. I casi e l'ordine sono gli stessi.
 

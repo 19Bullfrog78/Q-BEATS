@@ -24,6 +24,8 @@ struct ImportResult: Sendable {
     var setlistsReplaced: Int
     /// A474 (28/12/2026; mandato A474, par. 4.1; 173 A) — quello che e' rimasto com'era: diverso e tenuto («Keep»), oppure
     /// uguale. Dal piano (`BackupImportPlan.songCounts` e `setlistCounts`); senza valore di partenza, come gli altri conti.
+    /// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — «Keep» e «Replace», in questo file, sono i nomi nel codice:
+    /// a schermo sono «This device» e «Backup».
     var songsKept: Int
     var songsSame: Int
     var setlistsKept: Int
@@ -43,7 +45,8 @@ struct ImportResult: Sendable {
     /// risultato (`ImportResultPages`). Senza valore di partenza, come i conti.
     var items: ImportResultItems
 
-    /// A475 (28/12/2026; mandato A475, par. 2.4) — la testata e le righe del risultato (Models/ImportResultRows.swift).
+    /// A475 (28/12/2026; mandato A475, par. 2.4) — la testata e i conti del risultato (Models/ImportResultRows.swift).
+    /// ⚠️ CORRETTO A479 — prima: «la testata e le righe».
     /// `isRestore`: l'import di «Restore this backup?».
     func summary(isRestore: Bool) -> ImportResultSummary {
         ImportResultSummary(isRestore: isRestore, notSavedToDevice: notSavedToDevice, rejectedSongs: rejectedSongs,
@@ -371,7 +374,8 @@ enum QBeatsBackupManager {
 
     /// A475 (28/12/2026; mandato A475, par. 2.3) — i nomi dei file che ci sono davvero nella cartella delle basi del backup
     /// estratto; vuoto se la cartella non c'e'. Il foglio dell'import li legge una volta, all'apertura
-    /// (`ImportSheetContent.make`). Fuori dal filo principale.
+    /// (`ImportPages`). Fuori dal filo principale.
+    /// ⚠️ CORRETTO A479 — prima: «(`ImportSheetContent.make`)».
     static func baseFiles(in manifest: BackupManifest) async -> Set<String> {
         guard let dir = manifest.extractedDir else { return [] }
         return await Task.detached(priority: .userInitiated) {

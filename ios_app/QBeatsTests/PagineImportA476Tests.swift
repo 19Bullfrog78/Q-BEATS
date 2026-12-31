@@ -426,10 +426,8 @@ final class RegoleImportA476Tests: XCTestCase {
                 XCTAssertEqual(row.isNoteAmber, one.loses, "\(one.name), \(replaced.count)")
                 XCTAssertEqual(row.note?.text == "Backup: without backing track", one.loses, "\(one.name), \(replaced.count)")
             }
-            // La scelta vera: e' nell'elenco di oggi.
-            let losing = ImportSheetContent.songsLosingBase(plan: b.plan(choices),
-                                                            includeAudio: b.pages(choices).effectiveChoices.includeAudio,
-                                                            phoneSongs: phone, backupBaseFiles: one.files)
+            // La scelta vera: e' fra quelle che restano senza.
+            let losing = b.losingBase(b.plan(choices), includeAudio: b.pages(choices).effectiveChoices.includeAudio)
             XCTAssertEqual(losing.contains { $0.id == song.id }, one.loses, one.name)
         }
     }
@@ -600,7 +598,8 @@ final class PagineEImportA476Tests: XCTestCase {
         count > 0 ? [BackupPageLine.written(BackupPageText.incompleteShows(count))] : []
     }
 
-    /// Quello che «To import» e «Versions» dicono di far entrare e' quello che entra; e il foglio di oggi dice lo stesso.
+    /// Quello che «To import» e «Versions» dicono di far entrare e' quello che entra. A479: le scelte che valgono, «Import»,
+    /// «App settings» e la levetta dell'audio si confrontano col manifesto, coi casi e col rapporto; prima col foglio vecchio.
     func testQuelloCheLePagineDiconoEQuelloCheEntra() throws {
         try each { backup, choices, why in
             let pages = backup.pages(choices), first = pages.firstPage()
@@ -621,11 +620,27 @@ final class PagineEImportA476Tests: XCTestCase {
                            done.plan.setlistCounts.kept, why)
             XCTAssertEqual(pages.cantImport().map(\.name), done.plan.rejected.map(\.displayName), why)
 
-            let sheet = backup.sheet(choices)
-            XCTAssertEqual(first.effectiveChoices, sheet.effectiveChoices, why)
-            XCTAssertEqual(first.isImportOn, sheet.isImportOn, why)
-            XCTAssertEqual(first.appSettings != nil, sheet.showsAppSettings, why)
-            XCTAssertEqual(first.audioHasSwitch, sheet.showsIncludeAudio, why)
+            // Che cosa entra con le scelte com'erano, anche dove non contano.
+            let raw = A476.importing(backup, choices).report, m = backup.manifest
+            // L'audio di una canzone nuova o diversa: ne' fuori misura ne' uguale.
+            let offersAudio = m.songs.contains { entry in
+                let onPhone = backup.phone.songs.filter { $0.id == entry.song.id }
+                switch BackupImportPlan.songCase(entry.song, onPhone: onPhone) {
+                case .outOfRange, .admitted(.same): return false
+                case .admitted(.new), .admitted(.different(_)): return entry.audioFilename != nil
+                }
+            }
+            let audio = offersAudio ? choices.includeAudio : m.songs.contains { $0.audioFilename != nil }
+            let settings = choices.importSettings && m.hasSettings
+            XCTAssertEqual(first.effectiveChoices,
+                           ImportSheetChoices(songIDs: Set(raw.songsAdded), setlistIDs: Set(raw.setlistsAdded),
+                                              replaceSongIDs: Set(raw.songsReplaced),
+                                              replaceSetlistIDs: Set(raw.setlistsReplaced), includeAudio: audio,
+                                              importSettings: settings), why)
+            let entered = raw.songsAdded + raw.songsReplaced + raw.setlistsAdded + raw.setlistsReplaced
+            XCTAssertEqual(first.isImportOn, !entered.isEmpty || settings, why)
+            XCTAssertEqual(first.appSettings != nil, m.hasSettings, why)
+            XCTAssertEqual(first.audioHasSwitch, offersAudio, why)
 
             // Gli show che entrano: il conto e' quello dello show arrivato, e gli incompleti sono quelli del rapporto.
             var incomplete = 0
@@ -652,14 +667,13 @@ final class PagineEImportA476Tests: XCTestCase {
         }
     }
 
-    /// Le basi dette sotto «Audio» sono quelle di `songsLosingBase`, e quelle arrivate quelle che arrivano.
+    /// Le basi dette sotto «Audio» sono quelle di `losingBase`, e quelle arrivate quelle che arrivano.
     func testLeBasiDetteSottoAudio() {
         var losses = 0, arrivals = 0
         each { backup, choices, why in
             let pages = backup.pages(choices), first = pages.firstPage(), effective = pages.effectiveChoices
             let done = A476.importing(backup, effective)
-            let losing = ImportSheetContent.songsLosingBase(plan: done.plan, includeAudio: effective.includeAudio,
-                                                            phoneSongs: backup.phone.songs, backupBaseFiles: backup.files)
+            let losing = backup.losingBase(done.plan, includeAudio: effective.includeAudio)
             XCTAssertEqual((first.audio?.notices ?? []).map(\.text),
                            losing.isEmpty ? [] : [BackupLeftOutBases.title(count: losing.count)], why)
             XCTAssertEqual(losing.filter { $0.backtrackFilename != nil }.map(\.id), done.notImported.map(\.id), why)
@@ -676,19 +690,19 @@ final class PagineEImportA476Tests: XCTestCase {
         XCTAssertGreaterThan(arrivals, 0)
     }
 
-    /// Per ogni canzone diversa, con ogni scelta: la base persa detta adesso e' quella di `songsLosingBase` dopo «Backup».
+    /// Per ogni canzone diversa, con ogni scelta: la base persa detta adesso e' quella di `losingBase` dopo «Backup».
     func testLaBasePersaDettaAdessoEQuellaDopo() {
         var seen: Set<String> = []
         each { backup, choices, why in
             for row in backup.pages(choices).versions(phoneTimeZone: A476.italy).songs?.rows ?? [] {
                 var after = backup.pages(choices).effectiveChoices
                 after.replaceSongIDs.insert(row.id)
-                let losing = ImportSheetContent.songsLosingBase(plan: backup.plan(after), includeAudio: after.includeAudio,
-                                                                phoneSongs: backup.phone.songs, backupBaseFiles: backup.files)
+                let losing = backup.losingBase(backup.plan(after), includeAudio: after.includeAudio)
                 XCTAssertEqual(row.isNoteAmber, losing.contains { $0.id == row.id }, "\(why), \(row.name)")
                 if row.isNoteAmber, row.choice == .keep { seen.insert(row.name) }
             }
         }
-        XCTAssertEqual(seen, ["Mia Altra base", "Mia Altra base che manca", "Mia Nessuna base", "Mia Gemella B"])
+        // A479: «A472 Senza file» viene dai backup di A472, passo 3: sul telefono e' entrata senza la base.
+        XCTAssertEqual(seen, ["Mia Altra base", "Mia Altra base che manca", "Mia Nessuna base", "Mia Gemella B", "A472 Senza file"])
     }
 }

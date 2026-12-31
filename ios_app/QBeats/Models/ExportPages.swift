@@ -3,8 +3,10 @@ import Foundation
 // === A476 · FASE 1, MANDATO 6, PARTE C, PEZZO E1 (30/12/2026) — «EXPORT BACKUP» A PAGINE ===
 // Mandato A476, par. 5.4; CD025 _7 §3, §5 e §9; CD014 _2 (155; una canzone senza sezioni non e' fuori misura, 3.4); 159 A.
 // Dalla libreria del telefono, dalle spunte e dalle levette: la prima pagina e le due dietro. Il peso, le canzoni la cui base
-// resta fuori e il permesso «senza le analisi» li sa la vista (il pezzo E3), e li passa. Il nome del backup, il file, la
-// condivisione e la chiusura del foglio sono di E3. Niente disco, niente registro, niente SwiftUI.
+// resta fuori e il permesso «senza le analisi» li sa la vista (`BackupView`), e li passa. Il nome del backup, il file, la
+// condivisione e la chiusura del foglio sono di `BackupView`, con `BackupName`, `BackupFileName` ed `ExportSheetState`. Niente
+// disco, niente registro, niente SwiftUI.
+// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — prima: «(il pezzo E3)» e «sono di E3».
 
 /// La prima pagina.
 struct ExportFirstPage: Equatable, Sendable {

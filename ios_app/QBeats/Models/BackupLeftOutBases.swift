@@ -9,29 +9,15 @@ import Foundation
 // ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — non piu' solo il foglio del backup. Le usa anche quello dell'import: la
 // riga, prima di «Import», per le canzoni che entreranno senza la loro base (`ImportSheetContent.basesLeftOut`); i nomi,
 // anche nel risultato, sotto «2 backing tracks not imported» (`ImportResultSummary`).
+// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 2.3) — prima: «sotto «Include audio» e la stima del peso», «(`ImportSheetContent.
+// basesLeftOut`)» e i nomi in fila. Adesso e' la riga ambra di «Audio», nei due fogli, col solo conto (`title`); quali canzoni
+// sono lo dicono le righe delle pagine. Dopo l'export le canzoni le ha `BackupView`.
 
 enum BackupLeftOutBases {
 
-    /// La riga: la prima col triangolo («1 backing track left out»), la seconda coi nomi («Highway Star, Odd Song»).
-    struct Line: Equatable, Sendable {
-        let title: String
-        let names: String
-    }
-
-    /// Quanti nomi si scrivono prima di «and N more».
-    static let namesShown = 2
-
-    /// La prima riga: «1 backing track left out» · «2 backing tracks left out».
+    /// La riga: «1 backing track left out» · «2 backing tracks left out».
     static func title(count: Int) -> String {
         count == 1 ? "1 backing track left out" : "\(count) backing tracks left out"
-    }
-
-    /// La seconda riga: al piu' due nomi, poi «and N more»: «Highway Star» · «Highway Star, Odd Song» ·
-    /// «Highway Star, Odd Song and 3 more».
-    static func names(_ names: [String]) -> String {
-        let shown = names.prefix(namesShown).joined(separator: ", ")
-        let others = names.count - namesShown
-        return others > 0 ? "\(shown) and \(others) more" : shown
     }
 
     /// Le canzoni scelte, nel loro ordine, che hanno una base il cui file non c'e' (`baseExists` risponde per il nome
@@ -43,12 +29,5 @@ enum BackupLeftOutBases {
             guard let filename = song.backtrackFilename else { return false }
             return !baseExists(filename)
         }
-    }
-
-    /// La riga per le canzoni la cui base resta fuori; nil se nessuna. Una canzone senza nome e' «Untitled song» (fuori
-    /// da uno show, CD009 _2 S5; `CatalogDeletion.songName`).
-    static func line(for songs: [Song]) -> Line? {
-        guard !songs.isEmpty else { return nil }
-        return Line(title: title(count: songs.count), names: names(songs.map(CatalogDeletion.songName)))
     }
 }

@@ -401,8 +401,9 @@ struct BackupPageSpace: View {
 
 // MARK: - La pagina dietro
 
-/// La barra con «Back», il filo, e il contenuto che scorre fino al fondo del foglio con la sfumatura (`ImportSheetScroll`). Il
+/// La barra con «Back», il filo, e il contenuto che scorre fino al fondo del foglio con la sfumatura (`BackupPageScroll`). Il
 /// fondo e' pieno: sotto c'e' la prima pagina. Il fondo sicuro lo mette gia' lo `ScrollView`.
+/// ⚠️ CORRETTO A479 (31/12/2026) — prima: «`ImportSheetScroll`».
 struct BackupPageFrame<Content: View>: View {
     let title: String
     let titleFocus: AccessibilityFocusState<Bool>.Binding

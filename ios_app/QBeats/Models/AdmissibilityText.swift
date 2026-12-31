@@ -21,12 +21,9 @@ enum AdmissibilityText {
     /// U+00D7, il segno «×» di CD006.
     static let times = "\u{00D7}"
 
-    // MARK: 3.1 — il gruppo del risultato dell'import e la seconda riga di ogni canzone
-
-    /// «1 song not imported» / «2 songs not imported».
-    static func songsNotImported(_ count: Int) -> String {
-        count == 1 ? "1 song not imported" : "\(count) songs not imported"
-    }
+    // MARK: 3.1 — la riga di una canzone fuori misura
+    // ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 2.3) — prima: «il gruppo del risultato dell'import e la seconda riga di ogni
+    // canzone»; il gruppo («2 songs not imported») non c'e' piu'.
 
     /// «<campo> <valore> · allowed <min>–<max>», senza il «+N more».
     /// A446 (seguito 1 del referee, par. 3.2) — resta col numero vero, anche enorme («BPM 1e+19 · …»): la legge il
@@ -71,13 +68,6 @@ enum AdmissibilityText {
     }
 
     // MARK: 3.2 — lo show che entra senza una canzone
-
-    /// «Sagra · 11 of 12 songs»; lo show rimasto senza canzoni, qualunque fosse il totale, «Sagra · no songs» (A446,
-    /// CD007 _2 §2.2). A472 (22/12/2026; mandato A472, par. 2.9; CD011, A1): senza nome «Untitled show · 11 of 12 songs».
-    static func showShortened(name: String, remaining: Int, original: Int) -> String {
-        let shown = CatalogDeletion.showName(name)
-        return remaining == 0 ? "\(shown) \(dot) \(noSongs)" : "\(shown) \(dot) \(remaining) of \(original) songs"
-    }
 
     /// «Without #5 Highway Star» · «Without #5 Highway Star, #9 Odd Song» · «Without #5 Highway Star and 2 more».
     /// `removed`: le canzoni tolte, in ordine, con la posizione nello show del backup (contata da 1).
@@ -149,7 +139,8 @@ enum AdmissibilityText {
 
     /// Al posto di un numero che non si scrive (CD007 _2 §2.1).
     static let notValid = "not valid"
-    /// Lo show entrato senza canzoni (CD007 _2 §2.2): «Sagra · no songs».
+    /// Lo show entrato senza canzoni (CD007 _2 §2.2).
+    /// ⚠️ CORRETTO A479 — prima: ««Sagra · no songs»»: il nome adesso sta sulla riga sopra (`ImportSheetText.songsLeft`).
     static let noSongs = "no songs"
     /// Al posto delle caselle degli accenti, col metro fuori dai limiti (CD007 _2 §2.3).
     static let pickAMeter = "Pick a meter to see the accents."

@@ -12,7 +12,8 @@ struct DebugView: View {
 
     // --- Backup / Restore (.qbeats) — strumenti di TEST device (B7-A5c) ---
     // Gli ingressi export/import sono assenti dall'UI di produzione (BackupView
-    // orfana; import solo via onOpenURL — TD-backup-restore-no-ui, BUGS §1.3):
+    // la apre solo questa pagina; import solo via onOpenURL — TD-backup-restore-no-ui, BUGS §1.3):
+    // ⚠️ CORRETTO A479 (31/12/2026) — prima: «BackupView orfana»: da A464 la apre il Debug.
     // questi 2 pulsanti danno un round-trip REALE sul device (export → "Salva
     // su File" → re-import) per esercitare il restore A5c-2 su dati veri
     // (collisione id al re-import → ricostruzione Song duplicata, riga :219).
@@ -81,8 +82,9 @@ struct DebugView: View {
     }
 
     // A464 (mandato A464, par. 2.7; Mauro, 15/12, b «C») — «Export backup (.qbeats)» apre BackupView, che ha gia' le
-    // scelte: tutte le canzoni, tutti gli show, «App settings» acceso, «Include audio» acceso. Il resto della schermata non
+    // scelte: tutte le canzoni, tutti gli show, «App settings» acceso, «Audio» acceso. Il resto della schermata non
     // cambia; e' un foglio di sistema, come quello dell'import.
+    // ⚠️ CORRETTO A479 (31/12/2026) — prima: ««Include audio» acceso».
     // ⚠️ CORRETTO A464 (TD-backup-del-debug-senza-basi-e-senza-impostazioni) — qui c'era `doDebugExport()`, che esportava
     // diretto con «settings: nil» e «includeAudio: false»: tolta.
 

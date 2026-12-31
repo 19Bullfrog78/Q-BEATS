@@ -154,8 +154,6 @@ final class SectionAdmissibilityTests: XCTestCase {
     private func utf8(_ s: String) -> [UInt8] { Array(s.utf8) }
 
     func testGroupTextsBytes() {
-        XCTAssertEqual(utf8(AdmissibilityText.songsNotImported(1)), utf8("1 song not imported"))
-        XCTAssertEqual(utf8(AdmissibilityText.songsNotImported(2)), utf8("2 songs not imported"))
         XCTAssertEqual(utf8(AdmissibilityText.nothingImported), utf8("Nothing imported"))
     }
 
@@ -178,8 +176,7 @@ final class SectionAdmissibilityTests: XCTestCase {
     }
 
     func testShowTextsBytes() {
-        XCTAssertEqual(utf8(AdmissibilityText.showShortened(name: "Sagra", remaining: 11, original: 12)),
-                       utf8("Sagra \u{00B7} 11 of 12 songs"))
+        XCTAssertEqual(utf8(ImportSheetText.songsLeft(11, of: 12)), utf8("11 of 12 songs"))
         XCTAssertEqual(utf8(AdmissibilityText.showWithout([(position: 5, name: "Highway Star")])),
                        utf8("Without #5 Highway Star"))
         XCTAssertEqual(utf8(AdmissibilityText.showWithout([(position: 5, name: "Highway Star"),
