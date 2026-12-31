@@ -5,7 +5,8 @@ import UIKit
 // Mandato A477, par. 2; CD025 _7 §4 e il suo foglio, CD025_2026-12-30_I-DUE-FOGLI-DEL-BACKUP_390x844_7.html: i nomi con un
 // punto davanti, qui accanto alle misure, sono le sue classi. Qui le misure, il testo, la barra, il riquadro, il tasto in basso,
 // le schede di avviso, la (i) e l'attesa; le righe e le testate in BackupPageRows.swift, i pezzi del solo import in
-// ImportPageViews.swift. Li monta `ImportView`; il pezzo E3 li riusa per «Export backup».
+// ImportPageViews.swift, il campo del nome in BackupNameField.swift. Li montano `ImportView` e `BackupView`.
+// ⚠️ CORRETTO A478 — prima: «Li monta `ImportView`; il pezzo E3 li riusa per «Export backup»».
 // Nessuna vista legge il negozio o il manifesto: ricevono testi, stati e azioni. Tutto × sf (larghezza / 390), che passa chi
 // monta. Solo Inter, e solo cinque grandezze: 17, 19, 22, 28, 44.
 // Il testo di sistema: le scritte crescono con «Body» (`Font.custom(_:size:)`, «scales with the body text style»,
@@ -51,6 +52,7 @@ enum BackupPageMetrics {
     static let buttonSide: CGFloat = 16           // come `CardButton`: la scritta non tocca gli angoli
     static let buttonVertical: CGFloat = 10       // come `CardButton`
     static let aboveButton: CGFloat = 14          // .ft2: 104 = 34 + 56 + 14
+    static let aboveButtonOnKeyboard: CGFloat = 8 // mandato A478, par. 2.3: con la tastiera aperta
     static let spinnerSize: CGFloat = 24          // .bs
     static let spinnerStroke: CGFloat = 3         // .bs
 
@@ -535,7 +537,8 @@ private struct BackupPageSpinner: View {
 }
 
 /// Il tasto col suo posto: 14 sopra, e sotto quanto dice `BackupSheetRules.buttonFromScreenBottom`. La fascia dietro e' il fondo
-/// del foglio: il contenuto (`BackupFirstPageScroll`) finisce dove lei comincia.
+/// del foglio: il contenuto (`BackupFirstPageScroll`) finisce dove lei comincia. Con la tastiera (A478, par. 2.3) sta 8 sopra il
+/// suo bordo, con 8 sopra il tasto.
 struct BackupPageFooter: View {
     let title: String
     let role: BackupPageButton.Role
@@ -543,16 +546,20 @@ struct BackupPageFooter: View {
     /// Il fondo sicuro del telefono, in punti.
     let safeBottom: CGFloat
     let isLow: Bool
+    /// Quanto e' alta la tastiera dal fondo del foglio, in punti (`BackupSheetSpace`); 0: non c'e'. Lo spazio che questo pezzo
+    /// riceve finisce gia' sul suo bordo.
+    var keyboard: CGFloat = 0
     let sf: CGFloat
     let action: () -> Void
 
     var body: some View {
         let fromScreen = CGFloat(BackupSheetRules.buttonFromScreenBottom(sf: Double(sf), safeBottom: Double(safeBottom),
-                                                                         isLow: isLow))
+                                                                         isLow: isLow, keyboard: Double(keyboard)))
+        let above = keyboard > 0 ? BackupPageMetrics.aboveButtonOnKeyboard : BackupPageMetrics.aboveButton
         BackupPageButton(title: title, role: role, mode: mode, sf: sf, action: action)
             .padding(.horizontal, BackupPageMetrics.side * sf)
-            .padding(.top, BackupPageMetrics.aboveButton * sf)
-            .padding(.bottom, fromScreen - safeBottom)
+            .padding(.top, above * sf)
+            .padding(.bottom, fromScreen - max(safeBottom, keyboard))
     }
 }
 
