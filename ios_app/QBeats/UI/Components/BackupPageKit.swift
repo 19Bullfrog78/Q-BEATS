@@ -47,6 +47,9 @@ enum BackupPageMetrics {
     static let aboveCaption: CGFloat = 8          // .cap2
     static let aboveNote: CGFloat = 16            // .nt
 
+    // Lo scorrimento delle pagine dietro
+    static let fadeHeight: CGFloat = 40           // .fade, CD021
+
     // Il tasto in basso
     static let buttonHeight: CGFloat = 56         // .go, .cl
     static let buttonSide: CGFloat = 16           // come `CardButton`: la scritta non tocca gli angoli
@@ -617,6 +620,66 @@ struct BackupFirstPageScroll<Content: View>: View {
 
 /// Senza misura: −∞, che `ListContinuesBelow` legge come «non continua».
 private struct BackupFirstPageBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = -.infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+// MARK: - Lo scorrimento con la sfumatura (.fade)
+
+/// Il contenuto che scorre, e in fondo la sfumatura verso il fondo del foglio quando continua sotto: alta 40 al piu', si
+/// accorcia con quello che manca e a fine corsa non c'e' (`ListContinuesBelow.fadeHeight`). Il modo di misurare i due fondi e'
+/// quello di QLiveShowsView (A467), dove stanno le fonti.
+struct BackupPageScroll<Content: View>: View {
+    let sf: CGFloat
+    private let content: Content
+
+    init(sf: CGFloat, @ViewBuilder content: () -> Content) {
+        self.sf = sf
+        self.content = content()
+    }
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content
+                .frame(maxWidth: .infinity)
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: BackupPageScrollBottomKey.self, value: Self.bottom(geo))
+                    }
+                }
+        }
+        .overlayPreferenceValue(BackupPageScrollBottomKey.self) { contentBottom in
+            GeometryReader { geo in
+                let height = ListContinuesBelow.fadeHeight(
+                    contentBottom: Double(contentBottom), viewportBottom: Double(Self.bottom(geo)),
+                    maxHeight: Double(BackupPageMetrics.fadeHeight * sf)) ?? 0
+                LinearGradient(colors: [QStageTheme.bg.opacity(0), QStageTheme.bg], startPoint: .top, endPoint: .bottom)
+                    .frame(height: CGFloat(height))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            }
+            // Fino al fondo del foglio: li' sotto il contenuto si vede ancora, anche se a fine corsa sta tutto sopra il fondo
+            // sicuro (https://developer.apple.com/documentation/swiftui/view/ignoressafearea(_:edges:), iOS 14).
+            .ignoresSafeArea(.container, edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Il fondo di una vista nello spazio dello schermo: come `QLiveShowsView.globalFrame`, coi due rami per lo stesso motivo.
+    private static func bottom(_ geo: GeometryProxy) -> CGFloat {
+        if #available(iOS 17.0, *) {
+            let space: GlobalCoordinateSpace = .global
+            return geo.frame(in: space).maxY
+        } else {
+            return geo.frame(in: .global).maxY
+        }
+    }
+}
+
+/// Senza misura: −∞, che `ListContinuesBelow` legge come «nessuna sfumatura».
+private struct BackupPageScrollBottomKey: PreferenceKey {
     static let defaultValue: CGFloat = -.infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())

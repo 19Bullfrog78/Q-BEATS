@@ -423,7 +423,7 @@ struct BackupPageFrame<Content: View>: View {
         VStack(spacing: 0) {
             BackupPageBar(title: title, left: .back, isLeftOn: true, showsRule: true, titleFocus: titleFocus, sf: sf,
                           onLeft: onBack)
-            ImportSheetScroll(sf: sf) {
+            BackupPageScroll(sf: sf) {
                 LazyVStack(spacing: 0) {
                     content
                 }

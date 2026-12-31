@@ -38,8 +38,6 @@ struct DebugView: View {
     @State private var activeModal: ActiveModal? = nil
     @State private var showImporter = false
     @State private var backupError: String? = nil
-    /// A448 (par. 2.8): l'errore e' un rifiuto dell'export: la riga di CD col divieto, senza il «Export fallito» davanti.
-    @State private var backupRefused = false
     // --- A443 SEGUITO-1 — lo strumento di prova dei file del catalogo (Models/CatalogTestBench.swift) ---
     // nil finche' il caricamento non e' finito: lo stato dice «caricamento non finito» e ogni tasto e' spento.
     @State private var benchSnapshot: CatalogTestBenchSnapshot? = nil
@@ -244,7 +242,6 @@ struct DebugView: View {
 
     private func handleImporterResult(_ result: Result<URL, Error>) {
         backupError = nil
-        backupRefused = false
         switch result {
         case .success(let url):
             Task {
@@ -318,11 +315,7 @@ struct DebugView: View {
                     .tint(.indigo)
 
                     if let err = backupError {
-                        if backupRefused {
-                            CatalogRefusalRow(text: err)
-                        } else {
-                            Text(err).foregroundColor(.red).font(.caption)
-                        }
+                        Text(err).foregroundColor(.red).font(.caption)
                     }
                     Text("Export → foglio di condivisione → \"Salva su File\". Poi Import → scegli il .qbeats da File.")
                         .font(.caption2).foregroundColor(.secondary)
