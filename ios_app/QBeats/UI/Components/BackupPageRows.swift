@@ -26,6 +26,7 @@ enum BackupRowMetrics {
     static let belowHeading: CGFloat = 8          // .hr
     // La pagina
     static let belowLastRow: CGFloat = 16         // mandato A477, par. 2.12
+    static let aboveRowsAlone: CGFloat = 16       // mandato A477, par. 4.9: le righe senza testata, sotto il filo
 }
 
 // MARK: - Il cerchio (.ck)
@@ -196,6 +197,32 @@ struct BackupSummaryRowView: View {
     }
 }
 
+/// Un riquadro della prima pagina (.gr), 16 sopra. Senza righe non c'e' e non lascia un vuoto.
+struct BackupSummaryBox: View {
+    /// Una riga e che cosa fa. In un riquadro ogni titolo c'e' una volta sola.
+    struct Entry: Identifiable {
+        let row: BackupSummaryRow
+        let side: BackupSummarySide
+
+        var id: String { row.title }
+    }
+
+    let entries: [Entry]
+    let sf: CGFloat
+
+    var body: some View {
+        if !entries.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    BackupSummaryRowView(row: entry.row, side: entry.side, isFirst: entry.id == entries.first?.id,
+                                         isLast: entry.id == entries.last?.id, sf: sf)
+                }
+            }
+            .padding(.top, BackupPageMetrics.aboveBox * sf)
+        }
+    }
+}
+
 // MARK: - La riga di una pagina (.ro)
 
 struct BackupPageRowView: View {
@@ -356,6 +383,18 @@ struct BackupListPageRows: View {
     private func tap(_ kind: BackupPageSection.Kind) -> ((UUID) -> Void)? {
         guard let onTap else { return nil }
         return { onTap(kind, $0) }
+    }
+}
+
+/// Lo spazio sopra le righe di una pagina senza testata: una riga vuota, cosi' le altre restano figlie della `LazyVStack`.
+struct BackupPageSpace: View {
+    let height: CGFloat
+    let sf: CGFloat
+
+    var body: some View {
+        Color.clear
+            .frame(height: height * sf)
+            .accessibilityHidden(true)
     }
 }
 
