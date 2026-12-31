@@ -1,7 +1,7 @@
 import SwiftUI
 
 // === A478 · FASE 1, MANDATO 6, PARTE C, PEZZO E3 (31/12/2026) — IL NOME DEL BACKUP, IN «EXPORT BACKUP» ===
-// Mandato A478, par. 2.2, 2.3 e 5.8; CD025 _7 §0, 3.2 e 3.3; CD020 §2, §6 e §8. Che cosa si tiene di quello che si scrive lo dice
+// Mandato A478, par. 2.2, 2.3 e 5.8; CD025 _7 §0, 3.5; CD020 §2, §6 e §8. Che cosa si tiene di quello che si scrive lo dice
 // `BackupName.typed` (Models); i testi in `BackupPageText`; grandezze, colori e margini comuni in BackupPageKit.swift. Quando la
 // tastiera si chiude lo decide chi monta, salvo «done».
 

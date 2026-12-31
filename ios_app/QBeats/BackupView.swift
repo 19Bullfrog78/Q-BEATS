@@ -215,8 +215,9 @@ struct BackupView: View {
                             sf: CGFloat) -> some View {
         var isWaiting = false
         if case .waiting = phase { isWaiting = true }
-        // «Close» dopo una condivisione finita bene che ha qualcosa da dire (par. 3 f).
-        let leave = lastExport?.isShared == true ? ImportSheetText.close : ImportSheetText.cancel
+        // «Close» dopo una condivisione finita bene che ha qualcosa da dire (par. 3 f), e solo dove lo si legge: nell'attesa e nel
+        // rifiuto e' «Cancel» (par. 5.2).
+        let leave = first != nil && lastExport?.isShared == true ? ImportSheetText.close : ImportSheetText.cancel
         return VStack(spacing: 0) {
             BackupPageBar(title: BackupPageText.exportBackup, left: .text(leave), isLeftOn: frozen == nil, showsRule: false,
                           titleFocus: $isFirstTitleFocused, sf: sf) { dismiss() }
