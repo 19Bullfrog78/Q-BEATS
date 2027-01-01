@@ -1,4 +1,6 @@
+import QuartzCore
 import SwiftUI
+import UIKit
 
 // A480 · MISURA, MAI SU MASTER. La memoria della sonda: sta fuori dalle viste e non ne cambia lo stato. La mostra solo la
 // striscia in cima (`MisuraStriscia`), quando la prova tocca «Leggi».
@@ -21,6 +23,16 @@ enum MisuraSonda {
     private static var comparse = 0
     private static var scomparse = 0
     private static var testoOra = ""
+    private static var passi: [String: Passo] = [:]
+    private static var ordinePassi: [String] = []
+    private static var tracce: [String] = []
+
+    private struct Passo {
+        var intermedi = 0
+        var valori: [Double] = []
+        var prima = 0
+        var ultima = 0
+    }
 
     private static func dentro(_ fai: () -> Void) {
         lock.lock()
@@ -59,6 +71,22 @@ enum MisuraSonda {
         dentro { aggiungi(punto, "isPressed=\(isPressed)") }
     }
 
+    /// Un valore che va da 0 a 1 o da 1 a 0 insieme al disegno: se passa per i valori di mezzo il disegno sfuma, se no salta.
+    static func passo(_ punto: String, _ valore: Double) {
+        dentro {
+            let chiave = fase + " | " + punto
+            let ms = Int(Date().timeIntervalSince(zero) * 1000)
+            if passi[chiave] == nil { ordinePassi.append(chiave) }
+            var uno = passi[chiave] ?? Passo(prima: ms)
+            if valore != 0 && valore != 1 { uno.intermedi += 1 }
+            uno.valori.append(valore)
+            uno.ultima = ms
+            passi[chiave] = uno
+        }
+    }
+
+    static func traccia(_ riga: String) { dentro { tracce.append(riga) } }
+
     // MARK: M1
 
     static func campoComparso() { dentro { comparse += 1 } }
@@ -76,6 +104,9 @@ enum MisuraSonda {
     static func azzera() {
         dentro {
             voci = []
+            passi = [:]
+            ordinePassi = []
+            tracce = []
             fase = "prima"
             zero = Date()
         }
@@ -89,6 +120,13 @@ enum MisuraSonda {
                 righe.append("\(v.fase) | \(v.punto) | \(v.valore) | volte=\(v.volte) ms=\(v.prima)-\(v.ultima)")
             }
         }
+        dentro {
+            for chiave in ordinePassi {
+                guard let uno = passi[chiave] else { continue }
+                righe.append("\(chiave) | passo intermedi=\(uno.intermedi) fine=\(uno.valori.last ?? -1) | ms=\(uno.prima)-\(uno.ultima)")
+            }
+            righe += tracce.map { "traccia | " + $0 }
+        }
         return righe.joined(separator: " ; ")
     }
 }
@@ -98,6 +136,116 @@ extension View {
     func misura(_ punto: String) -> some View {
         transaction { transaction in
             MisuraSonda.animazione(punto, transaction)
+        }
+    }
+}
+
+extension View {
+    /// Sta piu' dentro di `misura`, nello stesso punto: dice se quello che si disegna li' passa per valori di mezzo.
+    func misuraPasso(_ punto: String, _ valore: Double) -> some View {
+        modifier(MisuraPasso(punto: punto, valore: valore))
+    }
+
+    /// Solo nello schermo «apertura»: una vista UIKit vuota dietro, per leggere la transazione quando nasce e dov'e' mentre
+    /// la pagina si muove.
+    @ViewBuilder
+    func misuraPosto(_ punto: String) -> some View {
+        if MisuraTraccia.attiva {
+            background(MisuraPosto(punto: punto))
+        } else {
+            self
+        }
+    }
+}
+
+/// https://developer.apple.com/documentation/swiftui/animatable, iOS 13: con un'animazione il corpo si rifa' a ogni valore di
+/// mezzo, senza si rifa' una volta col valore nuovo.
+struct MisuraPasso: ViewModifier, Animatable {
+    let punto: String
+    var valore: Double
+
+    var animatableData: Double {
+        get { valore }
+        set { valore = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = MisuraSonda.passo(punto, valore)
+        content
+    }
+}
+
+/// `context.transaction`: https://developer.apple.com/documentation/swiftui/uiviewrepresentablecontext/transaction, iOS 13.
+struct MisuraPosto: UIViewRepresentable {
+    let punto: String
+
+    func makeUIView(context: Context) -> UIView {
+        MisuraSonda.animazione(punto + " nasce", context.transaction)
+        let vista = UIView()
+        vista.isUserInteractionEnabled = false
+        MisuraTraccia.segui(punto, vista)
+        return vista
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        MisuraSonda.animazione(punto + " aggiornata", context.transaction)
+    }
+}
+
+/// Dov'e' la pagina e dov'e' la scritta di una riga, a ogni fotogramma per 0,6 s: se la riga stesse gia' al suo posto mentre la
+/// pagina scorre, lo scarto fra le due non sarebbe costante.
+@MainActor
+enum MisuraTraccia {
+    nonisolated static let attiva = UserDefaults.standard.string(forKey: "schermo") == "apertura"
+    private static let riga = "riga[Misura A]"
+    private static var viste: [String: UIView] = [:]
+    private static var orologio: Orologio?
+
+    static func segui(_ punto: String, _ vista: UIView) { viste[punto] = vista }
+
+    static func parti() {
+        orologio?.ferma()
+        orologio = Orologio()
+    }
+
+    fileprivate static func x(_ punto: String) -> Double? {
+        guard let vista = viste[punto], let finestra = vista.window else { return nil }
+        let strato = vista.layer.presentation() ?? vista.layer
+        let fondo = finestra.layer.presentation() ?? finestra.layer
+        return Double(strato.convert(strato.bounds.origin, to: fondo).x)
+    }
+
+    @MainActor
+    private final class Orologio: NSObject {
+        private var link: CADisplayLink?
+        private let inizio = CACurrentMediaTime()
+        private var campioni: [(Int, Double, Double)] = []
+
+        override init() {
+            super.init()
+            let nuovo = CADisplayLink(target: self, selector: #selector(batti))
+            nuovo.add(to: .main, forMode: .common)
+            link = nuovo
+        }
+
+        @objc private func batti() {
+            let ms = Int((CACurrentMediaTime() - inizio) * 1000)
+            if let pagina = MisuraTraccia.x("pagina"), let scritta = MisuraTraccia.x(MisuraTraccia.riga) {
+                campioni.append((ms, pagina, scritta))
+            }
+            if ms > 600 { ferma() }
+        }
+
+        func ferma() {
+            guard link != nil else { return }
+            link?.invalidate()
+            link = nil
+            let scarti = campioni.map { $0.2 - $0.1 }
+            MisuraSonda.traccia(String(format: "campioni=%d scarto riga-pagina min=%.1f max=%.1f", campioni.count,
+                                       scarti.min() ?? -1, scarti.max() ?? -1))
+            MisuraSonda.traccia("ms:pagina/riga " + campioni.filter { $0.0 < 400 }.map {
+                String(format: "%d:%.0f/%.0f", $0.0, $0.1, $0.2)
+            }.joined(separator: " "))
         }
     }
 }

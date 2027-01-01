@@ -282,6 +282,7 @@ struct ImportForAllRow: View {
                 .padding(.vertical, ImportPageMetrics.voiceVertical * sf)
                 .frame(minHeight: ImportPageMetrics.voiceMinHeight * sf)
                 .background(shape.fill(isOn ? QStageTheme.blue : Color.clear))
+                .misuraPasso("perTutte[\(BackupPageText.choice(side))]", isOn ? 1 : 0) // MISURA A480
                 .misura("perTutte[\(BackupPageText.choice(side))]") // MISURA A480
                 .padding(.vertical, extraTouch)
                 .contentShape(Rectangle())
@@ -382,6 +383,7 @@ struct ImportVersionRowView: View {
             .padding(.bottom, ImportPageMetrics.valueBottom * sf)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(shape.fill(isOn ? QStageTheme.blue : Color.clear))
+            .misuraPasso("versione[\(row.name)][\(BackupPageText.choice(side))]", isOn ? 1 : 0) // MISURA A480
             .misura("versione[\(row.name)][\(BackupPageText.choice(side))]") // MISURA A480
             .padding(.vertical, extraTouch)
             .contentShape(Rectangle())

@@ -228,6 +228,7 @@ struct MisuraRigaCopia<Stile: ButtonStyle>: View {
                     .multilineTextAlignment(.leading)
                     .lineLimit(BackupRowMetrics.nameLines)
                     .fixedSize(horizontal: false, vertical: true)
+                    .misuraPasso("copia[\(row.name)]", isOff ? 0 : 1)
                     .misura("copia[\(row.name)].nome")
                 if let detail = row.detail {
                     BackupPageLineText(line: detail, color: isOff ? BackupPageColor.off : BackupPageColor.grey, sf: sf)
@@ -293,6 +294,7 @@ struct MisuraApertura: View {
         ZStack {
             BackupSummaryBox(entries: [.init(row: BackupSummaryRow(title: "Songs", detail: .named("3 songs")), side: .opens {
                 MisuraSonda.azione("apre la pagina")
+                MisuraTraccia.parti()
                 shown = .songs
             })], sf: sf)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -301,6 +303,7 @@ struct MisuraApertura: View {
             ZStack {
                 if shown != nil {
                     pagina
+                        .misuraPosto("pagina")
                         .transition(.move(edge: .trailing))
                 }
             }
@@ -312,6 +315,7 @@ struct MisuraApertura: View {
     private var pagina: some View {
         BackupPageFrame(title: "To import", titleFocus: $titolo, sf: sf, onBack: {
             MisuraSonda.azione("chiude la pagina")
+            MisuraTraccia.parti()
             shown = nil
         }) {
             BackupListPageRows(page: MisuraDati.pagina(canzoni: canzoni, show: [MisuraDati.uno, MisuraDati.due]),
