@@ -158,9 +158,10 @@ extension View {
     }
 }
 
-/// https://developer.apple.com/documentation/swiftui/animatable, iOS 13: con un'animazione il corpo si rifa' a ogni valore di
-/// mezzo, senza si rifa' una volta col valore nuovo.
-struct MisuraPasso: ViewModifier, Animatable {
+/// https://developer.apple.com/documentation/swiftui/geometryeffect, iOS 13: «An effect that changes the visual appearance of a
+/// view, largely without changing its ancestors or descendants». Il valore serve per disegnare, quindi SwiftUI lo chiede a
+/// ogni valore di mezzo; senza animazione una volta, col valore nuovo. La trasformazione e' l'identita': non si vede niente.
+struct MisuraPasso: GeometryEffect {
     let punto: String
     var valore: Double
 
@@ -169,9 +170,9 @@ struct MisuraPasso: ViewModifier, Animatable {
         set { valore = newValue }
     }
 
-    func body(content: Content) -> some View {
-        let _ = MisuraSonda.passo(punto, valore)
-        content
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        MisuraSonda.passo(punto, valore)
+        return ProjectionTransform()
     }
 }
 
