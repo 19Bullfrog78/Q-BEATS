@@ -25,8 +25,12 @@ struct BackupView: View {
     /// Il nome come lo ha scritto l'utente: resta finche' il foglio e' aperto (par. 5.5).
     @State private var name = ""
     @State private var disk: DiskFacts? = nil
-    /// Il contenuto com'era al tocco su «Export», finche' l'export gira.
+    /// Il contenuto com'era al tocco su «Export»: finche' c'e' il foglio e' «al lavoro».
+    /// ⚠️ CORRETTO A481 (01/01/2027; mandato A481, par. 3) — prima: «finche' l'export gira». Se l'export riesce resta finche'
+    /// il foglio di iOS non e' salito (`shareShown`) o non c'e' piu' (`shareClosed`).
     @State private var frozen: ExportPages? = nil
+    /// L'export gira davvero: solo allora il foglio non si puo' trascinare giu'.
+    @State private var isExporting = false
     /// Che cosa resta dell'ultimo export (par. 3 g).
     @State private var lastExport: ExportLast? = nil
     @State private var exportError: String? = nil
@@ -94,7 +98,8 @@ struct BackupView: View {
     }
 
     private var phase: Phase {
-        // Finche' l'export gira lo stato della libreria non conta: il foglio resta com'era al tocco.
+        // «Al lavoro» lo stato della libreria non conta: il foglio resta com'era al tocco.
+        // ⚠️ CORRETTO A481 — prima: «Finche' l'export gira».
         if let frozen { return .exporting(frozen) }
         switch gate {
         case .waiting: return .waiting
@@ -184,15 +189,16 @@ struct BackupView: View {
             os_log("[Q-BEATS][BACKUP] foglio stato:%{public}@", log: .default, type: .default, stateLabel)
         }
         // Finche' l'export gira il foglio non si chiude trascinandolo
-        // (https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled(_:), iOS 15).
-        .interactiveDismissDisabled(frozen != nil)
+        // (https://developer.apple.com/documentation/swiftui/view/interactivedismissdisabled(_:), iOS 15). Appena e' finito si',
+        // anche se e' ancora «al lavoro»: se il foglio di iOS non salisse mai, si esce di qui (A481).
+        .interactiveDismissDisabled(isExporting)
         // La risposta di iOS e questo foglio chiuso arrivano in un ordine non misurato: che cosa fare, e quando, lo dice
         // `ExportShareWait` (par. 5.4).
-        .sheet(item: $shared, onDismiss: { finish(shareWait.closed()) }) { file in
-            ActivitySheet(items: [file.url]) { activityType, completed, error in
+        .sheet(item: $shared, onDismiss: shareClosed) { file in
+            ActivitySheet(items: [file.url], onEnd: { activityType, completed, error in
                 finish(shareWait.answered(ExportShareAnswer(outcome: ExportShareOutcome(completed: completed, error: error),
                                                             activityType: activityType?.rawValue), round: file.id))
-            }
+            }, onShown: { shareShown(file.id) })
         }
     }
 
@@ -225,7 +231,8 @@ struct BackupView: View {
                 ScrollViewReader { proxy in
                     BackupFirstPageScroll(sf: sf) {
                         firstContent(phase, first, sf: sf)
-                            // Mentre l'export gira niente risponde e niente cambia aspetto: `disabled` sbiadirebbe.
+                            // «Al lavoro» niente risponde e niente cambia aspetto: `disabled` sbiadirebbe.
+                            // ⚠️ CORRETTO A481 — prima: «Mentre l'export gira».
                             .allowsHitTesting(frozen == nil)
                     }
                     // https://developer.apple.com/documentation/swiftui/scrolldismisseskeyboardmode/immediately, iOS 16
@@ -247,6 +254,8 @@ struct BackupView: View {
                 }
             }
         }
+        // Un tocco dove non c'e' niente da toccare chiude la tastiera (mandato A481, par. 2).
+        .backupNameTapAway(focus: $isNameFocused)
         .backupInfoBubble(BackupPageText.settingsInfo, isShown: isInfoOpen, sf: sf) { isInfoShown = false }
     }
 
@@ -285,7 +294,9 @@ struct BackupView: View {
 
     private func switchEntries(_ first: ExportFirstPage) -> [BackupSummaryBox.Entry] {
         [.init(row: first.appSettings, side: .toggle(toggle(\.includeSettings), onInfo: {
-            if frozen == nil { isInfoShown = true }
+            guard frozen == nil else { return }
+            isNameFocused = false
+            isInfoShown = true
         })),
          .init(row: first.audio, side: .toggle(toggle(\.includeAudio), onInfo: nil))]
     }
@@ -356,8 +367,8 @@ struct BackupView: View {
 
     // MARK: I tocchi
 
-    /// Ogni cambio delle scelte passa di qui: mentre l'export gira niente cambia, nemmeno da VoiceOver; dopo, quello che si
-    /// diceva dell'ultimo export non vale piu' (par. 3 g).
+    /// Ogni cambio delle scelte passa di qui: «al lavoro» niente cambia, nemmeno da VoiceOver; dopo, quello che si diceva
+    /// dell'ultimo export non vale piu' (par. 3 g). ⚠️ CORRETTO A481 — prima: «mentre l'export gira».
     private func touch(_ change: (inout ExportSheetChoices) -> Void) {
         guard frozen == nil, var next = choices else { return }
         change(&next)
@@ -374,7 +385,10 @@ struct BackupView: View {
     }
 
     private func toggle(_ path: WritableKeyPath<ExportSheetChoices, Bool>) -> Binding<Bool> {
-        Binding(get: { choices?[keyPath: path] ?? false }, set: { isOn in touch { $0[keyPath: path] = isOn } })
+        Binding(get: { choices?[keyPath: path] ?? false }, set: { isOn in
+            isNameFocused = false
+            touch { $0[keyPath: path] = isOn }
+        })
     }
 
     private static func picks(_ page: ExportSheetPage) -> WritableKeyPath<ExportSheetChoices, Set<UUID>> {
@@ -403,6 +417,7 @@ struct BackupView: View {
         lastExport = nil
         shareWait.forget()
         frozen = pages(choices, withoutBacktrackData: withoutBacktrackData, last: nil)
+        isExporting = true
         os_log("[Q-BEATS][BACKUP] foglio export canzoni:%d show:%d audio:%d impostazioni:%d nome:%d",
                log: .default, type: .default, store.songs.filter { choices.songIDs.contains($0.id) }.count,
                store.setlists.filter { choices.showIDs.contains($0.id) }.count, choices.includeAudio ? 1 : 0,
@@ -437,6 +452,7 @@ struct BackupView: View {
                                            leavesOutBacktrackData: leavesOutBacktrackData)
                 lastExport = ExportLast(basesLeftOut: result.basesLeftOut, leavesOutBacktrackData: leavesOutBacktrackData,
                                         hasNotices: exported.firstPage().hasNotices, choices: choices, name: name)
+                // `frozen` resta: lo tolgono `shareShown` e `shareClosed`.
                 shared = SharedFile(id: shareWait.begin(), url: result.url)
                 os_log("[BackupView] Export completato: %{public}@", log: .default, type: .default,
                        result.url.lastPathComponent)
@@ -447,9 +463,26 @@ struct BackupView: View {
                 if !isSaidByState { exportError = error.localizedDescription }
                 os_log("[BackupView] Export error: %{public}@", log: .default, type: .error,
                        error.localizedDescription)
+                // Nessuna condivisione da aspettare.
+                frozen = nil
             }
-            frozen = nil
+            isExporting = false
         }
+    }
+
+    /// Il foglio di iOS e' salito e copre questo: «al lavoro» finisce qui, dove non si vede (mandato A481, par. 3). Puo'
+    /// arrivare piu' volte (per esempio tornando da «Salva su File»): dalla seconda non fa niente.
+    private func shareShown(_ round: Int) {
+        guard frozen != nil, !isExporting, shared?.id == round else { return }
+        frozen = nil
+        os_log("[Q-BEATS][BACKUP] condivisione aperta", log: .default, type: .default)
+    }
+
+    /// Il foglio di iOS non c'e' piu'. Se si e' chiuso prima di salire del tutto «al lavoro» finisce qui, prima della risposta; ma
+    /// non se intanto gira un export nuovo.
+    private func shareClosed() {
+        if !isExporting { frozen = nil }
+        finish(shareWait.closed())
     }
 
     /// La fine della condivisione, quando `ExportShareWait` dice che e' il momento; nil: niente. Se il file sia salvato l'app non
@@ -470,15 +503,24 @@ struct BackupView: View {
 
 // MARK: - Il foglio di condivisione
 
-/// Lo usa anche il registro del Debug, che non ascolta la fine.
+/// Lo usa anche il registro del Debug, che non ascolta ne' la fine ne' la salita.
 struct ActivitySheet: UIViewControllerRepresentable {
     let items: [Any]
     /// A478 (mandato A478, par. 5.4) — la strada scelta, se e' andata in fondo, l'errore
     /// (https://developer.apple.com/documentation/uikit/uiactivityviewcontroller/completionwithitemshandler-swift.property).
     var onEnd: ((UIActivity.ActivityType?, Bool, Error?) -> Void)? = nil
+    /// A481 (mandato A481, par. 3.2) — il foglio di iOS e' salito; puo' arrivare piu' volte.
+    var onShown: (() -> Void)? = nil
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller: UIActivityViewController
+        if let onShown {
+            let told = ActivityShownController(activityItems: items, applicationActivities: nil)
+            told.onShown = onShown
+            controller = told
+        } else {
+            controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        }
         if let onEnd {
             controller.completionWithItemsHandler = { activityType, completed, _, error in
                 onEnd(activityType, completed, error)
@@ -488,4 +530,17 @@ struct ActivitySheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uvc: UIActivityViewController, context: Context) {}
+}
+
+/// Il foglio di iOS che dice quando e' salito. `onAppear` di SwiftUI arriva troppo presto: «the action closure completes before
+/// the first rendered frame appears» (https://developer.apple.com/documentation/swiftui/view/onappear(perform:), iOS 13).
+private final class ActivityShownController: UIActivityViewController {
+    var onShown: (() -> Void)?
+
+    /// «you must call super at some point in your implementation»
+    /// (https://developer.apple.com/documentation/uikit/uiviewcontroller/viewdidappear(_:), iOS 2).
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        onShown?()
+    }
 }

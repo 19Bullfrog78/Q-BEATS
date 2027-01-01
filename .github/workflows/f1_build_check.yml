@@ -24,7 +24,7 @@ jobs:
         working-directory: ios_app
         run: xcodegen generate
 
-      - name: Misura A480 (simulatore)
+      - name: Misura A481, la tastiera (simulatore)
         working-directory: ios_app
         run: |
           set -o pipefail
@@ -52,21 +52,22 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
+            -only-testing:MisuraA480Prove/MisuraTastieraProve \
             -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
 
       - name: Righe della misura
         if: always()
         run: |
-          echo "=== MISURA A480 ==="
+          echo "=== MISURA A481 ==="
           cat "$RUNNER_TEMP/misura.txt" 2>/dev/null || grep '^MISURA' build_output.txt || echo "nessuna riga"
-          echo "=== FINE MISURA A480 ==="
+          echo "=== FINE MISURA A481 ==="
           grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests" build_output.txt || true
 
       - name: Risultati delle prove
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: misura-a480
+          name: misura-a481
           path: ${{ runner.temp }}/misura.xcresult
           if-no-files-found: ignore

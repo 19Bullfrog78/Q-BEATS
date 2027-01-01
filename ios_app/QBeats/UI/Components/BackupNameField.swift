@@ -3,7 +3,8 @@ import SwiftUI
 // === A478 · FASE 1, MANDATO 6, PARTE C, PEZZO E3 (31/12/2026) — IL NOME DEL BACKUP, IN «EXPORT BACKUP» ===
 // Mandato A478, par. 2.2, 2.3 e 5.8; CD025 _7 §0, 3.5; CD020 §2, §6 e §8. Che cosa si tiene di quello che si scrive lo dice
 // `BackupName.typed` (Models); i testi in `BackupPageText`; grandezze, colori e margini comuni in BackupPageKit.swift. Quando la
-// tastiera si chiude lo decide chi monta, salvo «done».
+// tastiera si chiude lo decide chi monta, salvo «done» e il tocco fuori dal campo (`backupNameTapAway`, in fondo).
+// ⚠️ CORRETTO A481 (01/01/2027) — prima: «salvo «done»».
 
 enum BackupNameFieldMetrics {
     static let belowBar: CGFloat = 12             // sotto la barra; lo mette chi monta
@@ -20,7 +21,8 @@ enum BackupNameFieldMetrics {
 struct BackupNameField: View {
     /// Il nome che la regola ha tenuto.
     @Binding var name: String
-    /// L'export gira: il nome non cambia, nemmeno da VoiceOver, e il campo non sbiadisce.
+    /// Il foglio e' «al lavoro»: il nome non cambia, nemmeno da VoiceOver, e il campo non sbiadisce.
+    /// ⚠️ CORRETTO A481 — prima: «L'export gira».
     let isLocked: Bool
     let focus: FocusState<Bool>.Binding
     let sf: CGFloat
@@ -62,6 +64,7 @@ struct BackupNameField: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .anchorPreference(key: BackupNameBoundsKey.self, value: .bounds) { $0 }
         .padding(.horizontal, BackupPageMetrics.side * sf)
         .onChange(of: draft) { written in
             let kept = isLocked ? name : BackupName.typed(written, after: name)
@@ -111,8 +114,6 @@ struct BackupNameField: View {
                 .focused(focus)
                 .onSubmit { focus.wrappedValue = false }
                 .accessibilityLabel(Text(verbatim: BackupPageText.spokenBackupName))
-                .onAppear { MisuraSonda.campoComparso() } // MISURA A480
-                .onDisappear { MisuraSonda.campoSparito() } // MISURA A480
         }
     }
 }
@@ -160,5 +161,55 @@ private struct BackupNameClearShape: Shape {
         path.move(to: point(8, 1))
         path.addLine(to: point(1, 8))
         return path
+    }
+}
+
+// MARK: - Il tocco fuori dal campo
+
+/// Dov'e' il riquadro del campo: uno solo in un foglio.
+private struct BackupNameBoundsKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = value ?? nextValue()
+    }
+}
+
+extension View {
+    /// Sulla pagina che contiene il campo: un tocco in un punto che non fa niente toglie il cursore, e la tastiera si chiude
+    /// (mandato A481, par. 2).
+    func backupNameTapAway(focus: FocusState<Bool>.Binding) -> some View {
+        modifier(BackupNameTapAway(focus: focus))
+    }
+}
+
+/// Il gesto sta sulla pagina, che contiene i tasti, e non sopra di loro: «a lower precedence than gestures defined by the view»
+/// (https://developer.apple.com/documentation/swiftui/view/gesture(_:including:), iOS 13), cosi' un tasto fa il suo e il gesto
+/// non parte. Il campo vero e' di UIKit, e li' il gesto puo' partire lo stesso: un tocco dentro il suo riquadro non conta.
+private struct BackupNameTapAway: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+    /// https://developer.apple.com/documentation/swiftui/environmentvalues/accessibilityvoiceoverenabled, iOS 15
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    /// Il riquadro del campo, nelle coordinate della pagina.
+    @State private var field: CGRect? = nil
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .backgroundPreferenceValue(BackupNameBoundsKey.self) { anchor in
+                GeometryReader { geo in
+                    let found = anchor.map { geo[$0] }
+                    Color.clear
+                        .onAppear { field = found }
+                        .onChange(of: found) { field = $0 }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            // https://developer.apple.com/documentation/swiftui/spatialtapgesture, iOS 16. Con VoiceOver il gesto non c'e':
+            // `.subviews`, «Enable all gestures in the subview hierarchy but disable the added gesture»
+            // (https://developer.apple.com/documentation/swiftui/gesturemask/subviews, iOS 13).
+            .gesture(SpatialTapGesture().onEnded { tap in
+                if field?.contains(tap.location) != true { focus.wrappedValue = false }
+            }, including: isVoiceOverOn ? .subviews : .all)
     }
 }

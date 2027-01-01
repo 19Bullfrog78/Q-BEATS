@@ -4,7 +4,14 @@ import SwiftUI
 @main
 struct MisuraApp: App {
     var body: some Scene {
-        WindowGroup { MisuraRadice() }
+        WindowGroup {
+            // A481: la pagina della tastiera sta in un foglio suo, senza la striscia.
+            if UserDefaults.standard.string(forKey: "schermo") == "tastiera" {
+                MisuraTastieraRadice()
+            } else {
+                MisuraRadice()
+            }
+        }
     }
 }
 
