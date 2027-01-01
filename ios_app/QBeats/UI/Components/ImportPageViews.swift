@@ -286,6 +286,8 @@ struct ImportForAllRow: View {
                 .misura("perTutte[\(BackupPageText.choice(side))]") // MISURA A480
                 .padding(.vertical, extraTouch)
                 .contentShape(Rectangle())
+                // Al tocco non sfuma: `BackupPagePressStyle`.
+                .animation(nil, value: isOn)
         }
         .buttonStyle(BackupPagePressStyle())
         .padding(.vertical, -extraTouch)
@@ -387,6 +389,8 @@ struct ImportVersionRowView: View {
             .misura("versione[\(row.name)][\(BackupPageText.choice(side))]") // MISURA A480
             .padding(.vertical, extraTouch)
             .contentShape(Rectangle())
+            // Al tocco non sfuma: `BackupPagePressStyle`.
+            .animation(nil, value: isOn)
         }
         .buttonStyle(BackupPagePressStyle())
         .padding(.vertical, -extraTouch)

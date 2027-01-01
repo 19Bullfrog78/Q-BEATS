@@ -353,6 +353,13 @@ struct BackupPageBar: View {
 /// Uno stile solo per tutti i tasti dei due fogli: premuto si abbassa un poco, spento non cambia da se'. Lo stile `.plain` «may
 /// apply a visual effect to indicate the pressed, focused, or enabled state»
 /// (https://developer.apple.com/documentation/swiftui/plainbuttonstyle), e qui i colori da spento sono gia' del disegno.
+///
+/// A480 (01/01/2027; mandato A480, par. 3.2) — il tocco che cambia il disegno. Al rilascio il `Button` di SwiftUI anima tutta la
+/// sua etichetta, e solo quella, per 0,47 s: misurato sul simulatore (iOS 26.2), anche con uno stile che non legge `isPressed`.
+/// Quello che il tocco cambiava sfumava a doppia immagine, mentre il resto della pagina saltava al nuovo. Per questo l'ultimo
+/// anello di quelle etichette e' `.animation(nil, value:)` col valore che cambia: «If animation is nil, the view doesn't animate»
+/// (https://developer.apple.com/documentation/swiftui/view/animation(_:value:), iOS 13). Non sta qui e non e' un `.transaction`
+/// che toglie ogni animazione: alle righe arriva anche quella della pagina che si chiude, e deve restare.
 struct BackupPagePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -501,6 +508,8 @@ struct BackupPageButton: View {
                     if mode == .busy { BackupPageSpinner(sf: sf) }
                 }
                 .contentShape(shape)
+                // Al tocco non sfuma: `BackupPagePressStyle`.
+                .animation(nil, value: mode)
         }
         .buttonStyle(BackupPagePressStyle())
         // Spento o al lavoro la voce dice il nome e che e' spento.

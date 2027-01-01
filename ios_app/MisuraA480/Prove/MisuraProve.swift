@@ -97,10 +97,27 @@ final class MisuraProve: XCTestCase {
 
     // MARK: M1, il campo
 
+    /// Quante lettere ci sono in «testo=[…]».
+    private func quante(_ stato: String) -> Int {
+        guard let inizio = stato.range(of: "testo=["), stato.hasSuffix("]") else { return -1 }
+        return stato[inizio.upperBound...].count - 1
+    }
+
     @MainActor
-    private func campo(_ app: XCUIApplication, _ gesto: String, via: String) -> Bool {
+    private func campo(_ app: XCUIApplication, _ gesto: String, via: String, lettere: Int) -> Bool {
+        // La tastiera del simulatore puo' tardare: senza la lettera nel campo la misura non vale, e si dice.
+        let limite = Date().addingTimeInterval(20)
+        var stato = leggi(app).first ?? "?"
+        while quante(stato) != lettere && Date() < limite {
+            pausa(0.5)
+            stato = leggi(app).first ?? "?"
+        }
         pausa(1)
-        let stato = leggi(app).first ?? "?"
+        stato = leggi(app).first ?? "?"
+        if quante(stato) != lettere {
+            XCTFail("il testo non e' quello atteso: \(gesto)")
+            stampa("STRUMENTO il testo non e' quello atteso, \(lettere) lettere: \(gesto)")
+        }
         stampa("M1 | \(gesto) | \(stato) | tastiera=\(app.keyboards.firstMatch.exists) | via \(via)")
         return stato.hasPrefix("fuoco=true")
     }
@@ -127,34 +144,35 @@ final class MisuraProve: XCTestCase {
         XCTAssertTrue(nome.waitForExistence(timeout: 10), "non trovo il campo")
         stampa("M1 | partenza | \(leggi(app).first ?? "?") | tastiera=\(app.keyboards.firstMatch.exists)")
 
-        @MainActor func entra(_ gesto: String) {
+        @MainActor func entra(_ gesto: String, lettere: Int) {
             tocca(nome, "campo")
             _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
             pausa(1)
             let avanti = app.buttons["Continue"]
             if avanti.exists { avanti.tap() }
-            if !campo(app, gesto, via: "tocco") {
+            if !campo(app, gesto, via: "tocco", lettere: lettere) {
                 XCTFail("il campo non prende il fuoco: \(gesto)")
                 stampa("STRUMENTO il campo non prende il fuoco: \(gesto)")
             }
         }
 
-        entra("1 tocco sul campo")
+        entra("1 tocco sul campo", lettere: 0)
+        pausa(3)
         foto("campo-tastiera")
         let lettera = ["a", "A"]
-        let passi: [(String, [String], String)] = [
-            ("2 prima lettera", lettera, "a"),
-            ("3 seconda lettera", lettera, "a"),
-            ("4 prima cancellata", ["delete", "Delete"], XCUIKeyboardKey.delete.rawValue),
-            ("5 ultima cancellata", ["delete", "Delete"], XCUIKeyboardKey.delete.rawValue),
-            ("6 lettera scritta di nuovo", lettera, "a")
+        let passi: [(String, [String], String, Int)] = [
+            ("2 prima lettera", lettera, "a", 1),
+            ("3 seconda lettera", lettera, "a", 2),
+            ("4 prima cancellata", ["delete", "Delete"], XCUIKeyboardKey.delete.rawValue, 1),
+            ("5 ultima cancellata", ["delete", "Delete"], XCUIKeyboardKey.delete.rawValue, 0),
+            ("6 lettera scritta di nuovo", lettera, "a", 1)
         ]
-        for (gesto, nomi, se_no) in passi {
+        for (gesto, nomi, se_no, quante) in passi {
             let via = batti(app, nomi, se_no: se_no)
-            if !campo(app, gesto, via: via) { entra(gesto + ", ritoccato") }
+            if !campo(app, gesto, via: via, lettere: quante) { entra(gesto + ", ritoccato", lettere: quante) }
         }
         tocca(app.buttons["Clear name"], "la x")
-        _ = campo(app, "7 la x", via: "tocco")
+        _ = campo(app, "7 la x", via: "tocco", lettere: 0)
         foto("campo-fine")
     }
 

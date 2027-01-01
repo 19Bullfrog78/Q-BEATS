@@ -240,6 +240,8 @@ struct BackupPageRowView: View {
         if let isChosen = row.isChosen, let onTap {
             Button(action: onTap) {
                 line
+                    // Al tocco non sfuma: `BackupPagePressStyle`.
+                    .animation(nil, value: row)
             }
             .buttonStyle(BackupPagePressStyle())
             .accessibilityRepresentation {
@@ -353,6 +355,8 @@ struct BackupPageHeading: View {
             .fixedSize()
             .padding(.vertical, extraTouch)
             .contentShape(Rectangle())
+            // Al tocco non sfuma: `BackupPagePressStyle`.
+            .animation(nil, value: isOn)
         }
         .buttonStyle(BackupPagePressStyle())
         .padding(.vertical, -extraTouch)

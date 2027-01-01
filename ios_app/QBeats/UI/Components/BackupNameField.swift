@@ -77,8 +77,11 @@ struct BackupNameField: View {
 
     /// L'altezza la da' la scritta del campo vuoto, che va a capo se non ci sta, o una riga di nome; il campo vero ci sta sopra,
     /// cosi' il cursore e' sulla prima riga.
+    /// Uno `ZStack` e non un `Group` (A480, 01/01/2027): «The modifier applies to all members of the group — and not to the group
+    /// itself» (https://developer.apple.com/documentation/swiftui/group, iOS 13). Col `Group` il campo era sopra ognuno dei due
+    /// rami: da vuoto a pieno, e da pieno a vuoto, se ne faceva uno nuovo e la tastiera si chiudeva.
     private var text: some View {
-        Group {
+        ZStack(alignment: .topLeading) {
             if draft.isEmpty {
                 Text(BackupPageText.backupNameHint)
                     .backupPageType(.data, sf: sf)
