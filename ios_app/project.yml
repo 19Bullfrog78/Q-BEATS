@@ -196,6 +196,64 @@ targets:
           CODE_SIGNING_IDENTITY: ""
           PROVISIONING_PROFILE_SPECIFIER: ""
 
+  # === A480 · MISURA, MAI SU MASTER — l'app della misura e le prove che toccano lo schermo ===
+  # Compila i quattro file del mandato dal loro posto, con Models, QStageKit, i colori e i caratteri. Niente LinkKit, niente
+  # core_engine, niente negozio. Gira solo sul simulatore.
+  MisuraA480:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    info:
+      path: MisuraA480/App/Info.plist
+      properties:
+        UIUserInterfaceStyle: Dark
+        UILaunchScreen:
+          UIColorName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIAppFonts:
+          - JetBrainsMono-Regular.ttf
+          - JetBrainsMono-Medium.ttf
+          - JetBrainsMono-SemiBold.ttf
+          - JetBrainsMono-Bold.ttf
+          - Inter-Regular.ttf
+          - Inter-Medium.ttf
+          - Inter-SemiBold.ttf
+          - Inter-Bold.ttf
+          - Inter-ExtraBold.ttf
+          - Inter-Black.ttf
+    sources:
+      - path: MisuraA480/App
+      - path: QBeats/Models
+      - path: QBeats/Extensions
+      - path: QBeats/Fonts
+      - path: QBeats/UI/QStage/QStageKit.swift
+      - path: QBeats/UI/Components/BackupNameField.swift
+      - path: QBeats/UI/Components/BackupPageKit.swift
+      - path: QBeats/UI/Components/BackupPageRows.swift
+      - path: QBeats/UI/Components/ImportPageViews.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bullfrog.qbeats.misura
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        TARGETED_DEVICE_FAMILY: "1"
+  MisuraA480Prove:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: MisuraA480/Prove
+    dependencies:
+      - target: MisuraA480
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bullfrog.qbeats.misura.prove
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: MisuraA480
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+
 # Scheme ESPLICITO per il banco (D1: xcodebuild test -scheme esige uno scheme
 # condiviso; non affidiamo il banco all'auto-generazione).
 schemes:
@@ -207,3 +265,12 @@ schemes:
       config: Debug
       targets:
         - QBeatsTests
+  MisuraA480:
+    build:
+      targets:
+        MisuraA480: all
+        MisuraA480Prove: test
+    test:
+      config: Debug
+      targets:
+        - MisuraA480Prove

@@ -108,6 +108,8 @@ struct BackupNameField: View {
                 .focused(focus)
                 .onSubmit { focus.wrappedValue = false }
                 .accessibilityLabel(Text(verbatim: BackupPageText.spokenBackupName))
+                .onAppear { MisuraSonda.campoComparso() } // MISURA A480
+                .onDisappear { MisuraSonda.campoSparito() } // MISURA A480
         }
     }
 }

@@ -5,7 +5,9 @@ on:
 
 jobs:
   build:
+    # A480 · MISURA, MAI SU MASTER: su questo ramo, al posto della build dell'app, le prove di MisuraA480.
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -22,34 +24,49 @@ jobs:
         working-directory: ios_app
         run: xcodegen generate
 
-      - name: Build Debug (no signing)
+      - name: Misura A480 (simulatore)
         working-directory: ios_app
         run: |
           set -o pipefail
-          xcodebuild clean build \
+          # Il simulatore si sceglie come in ios_build.yml: il primo iPhone disponibile.
+          UDID=$(xcrun simctl list devices available \
+            | grep 'iPhone' \
+            | grep -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}' \
+            | head -1 || true)
+          if [ -z "$UDID" ]; then
+            echo "::error::Nessun simulatore iPhone disponibile sul runner"
+            xcrun simctl list devices available || true
+            exit 1
+          fi
+          echo "Simulatore selezionato:"
+          xcrun simctl list devices available | grep "$UDID"
+          xcodebuild -version
+          # La tastiera a schermo, non quella del Mac; e senza la sua presentazione del primo uso.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          TEST_RUNNER_MISURA_FILE="$RUNNER_TEMP/misura.txt" xcodebuild test \
             -project QBeats.xcodeproj \
-            -scheme QBeats \
+            -scheme MisuraA480 \
             -configuration Debug \
-            -destination 'generic/platform=iOS' \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO \
+            -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
 
-      - name: Check errors and warnings
+      - name: Righe della misura
+        if: always()
         run: |
-          WARNINGS=$(grep ': warning:' build_output.txt 2>/dev/null | wc -l | tr -d ' ')
-          ERRORS=$(grep ': error:' build_output.txt 2>/dev/null | wc -l | tr -d ' ')
-          echo "=== F1 BUILD SUMMARY ==="
-          echo "Errors:   $ERRORS"
-          echo "Warnings: $WARNINGS"
-          if [ "$ERRORS" -gt 0 ]; then
-            echo "--- ERRORS ---"
-            grep ': error:' build_output.txt || true
-            echo "❌ F1 FAIL — $ERRORS errori"
-            exit 1
-          fi
-          if [ "$WARNINGS" -gt 0 ]; then
-            echo "--- WARNINGS ---"
-            grep ': warning:' build_output.txt || true
-            echo "⚠️  F1 WARNING — $WARNINGS warning nuovi"
-            exit 1
-          fi
-          echo "✅ F1 PASS — zero errori, zero warning"
+          echo "=== MISURA A480 ==="
+          cat "$RUNNER_TEMP/misura.txt" 2>/dev/null || grep '^MISURA' build_output.txt || echo "nessuna riga"
+          echo "=== FINE MISURA A480 ==="
+          grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests" build_output.txt || true
+
+      - name: Risultati delle prove
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: misura-a480
+          path: ${{ runner.temp }}/misura.xcresult
+          if-no-files-found: ignore

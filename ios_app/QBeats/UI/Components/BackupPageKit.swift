@@ -490,6 +490,7 @@ struct BackupPageButton: View {
                 .padding(.vertical, BackupPageMetrics.buttonVertical * sf)
                 .frame(maxWidth: .infinity, minHeight: max(BackupPageMetrics.minTouch, BackupPageMetrics.buttonHeight * sf))
                 .background(shape.fill(fill))
+                .misura("tasto[\(title)].scritta") // MISURA A480
                 .overlay {
                     if role == .quiet {
                         shape.strokeBorder(BackupPageColor.rule, lineWidth: BackupPageMetrics.hairline * sf)
