@@ -264,22 +264,16 @@ struct BackupPageRowView: View {
                     .multilineTextAlignment(.leading)
                     .lineLimit(BackupRowMetrics.nameLines)
                     .fixedSize(horizontal: false, vertical: true)
-                    .misuraPasso("riga[\(row.name)]", isOff ? 0 : 1) // MISURA A480
-                    .misuraPosto("riga[\(row.name)]") // MISURA A480
-                    .misura("riga[\(row.name)].nome") // MISURA A480
                 if let detail = row.detail {
                     BackupPageLineText(line: detail, color: isOff ? BackupPageColor.off : BackupPageColor.grey, sf: sf)
-                        .misura("riga[\(row.name)].grigia") // MISURA A480
                 }
                 ForEach(row.notices.indices, id: \.self) { index in
                     BackupPageLineText(line: row.notices[index], color: QStageTheme.amber, sf: sf)
-                        .misura("riga[\(row.name)].ambra") // MISURA A480
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let isChosen = row.isChosen {
                 BackupPageCircle(isOn: isChosen, sf: sf)
-                    .misura("riga[\(row.name)].cerchio") // MISURA A480
             }
         }
         .modifier(BackupRowSpace(sf: sf))
@@ -347,10 +341,7 @@ struct BackupPageHeading: View {
                     .backupPageType(.data, sf: sf)
                     .foregroundColor(BackupPageColor.grey)
                     .lineLimit(1)
-                    .misura("All[\(title.prefix(5))].scritta") // MISURA A480
                 BackupPageCircle(isOn: isOn, sf: sf)
-                    .misuraPasso("All[\(title.prefix(5))]", isOn ? 1 : 0) // MISURA A480
-                    .misura("All[\(title.prefix(5))].cerchio") // MISURA A480
             }
             .fixedSize()
             .padding(.vertical, extraTouch)

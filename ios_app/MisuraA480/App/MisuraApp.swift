@@ -8,6 +8,9 @@ struct MisuraApp: App {
             // A481: la pagina della tastiera sta in un foglio suo, senza la striscia.
             if UserDefaults.standard.string(forKey: "schermo") == "tastiera" {
                 MisuraTastieraRadice()
+            } else if UserDefaults.standard.string(forKey: "schermo") == "levette" {
+                // A482: la stessa pagina, compreso «al lavoro».
+                MisuraLevetteRadice()
             } else {
                 MisuraRadice()
             }

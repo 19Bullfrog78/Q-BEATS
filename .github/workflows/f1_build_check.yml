@@ -24,7 +24,7 @@ jobs:
         working-directory: ios_app
         run: xcodegen generate
 
-      - name: Misura A481, la tastiera (simulatore)
+      - name: Misura A482, le levette (simulatore)
         working-directory: ios_app
         run: |
           set -o pipefail
@@ -41,6 +41,9 @@ jobs:
           echo "Simulatore selezionato:"
           xcrun simctl list devices available | grep "$UDID"
           xcodebuild -version
+          # Par. 3.4: c'e' un simulatore di iOS 27 su questa macchina?
+          xcrun simctl list runtimes
+          ls -d /Applications/Xcode*.app
           # La tastiera a schermo, non quella del Mac; e senza la sua presentazione del primo uso.
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl boot "$UDID" || true
@@ -52,22 +55,22 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
-            -only-testing:MisuraA480Prove/MisuraTastieraProve \
+            -only-testing:MisuraA480Prove/MisuraLevetteProve \
             -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
 
       - name: Righe della misura
         if: always()
         run: |
-          echo "=== MISURA A481 ==="
+          echo "=== MISURA A482 ==="
           cat "$RUNNER_TEMP/misura.txt" 2>/dev/null || grep '^MISURA' build_output.txt || echo "nessuna riga"
-          echo "=== FINE MISURA A481 ==="
+          echo "=== FINE MISURA A482 ==="
           grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests" build_output.txt || true
 
       - name: Risultati delle prove
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: misura-a481
+          name: misura-a482
           path: ${{ runner.temp }}/misura.xcresult
           if-no-files-found: ignore
