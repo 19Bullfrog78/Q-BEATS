@@ -233,7 +233,9 @@ struct BackupView: View {
                         firstContent(phase, first, sf: sf)
                             // «Al lavoro» niente risponde e niente cambia aspetto: `disabled` sbiadirebbe.
                             // ⚠️ CORRETTO A481 — prima: «Mentre l'export gira».
-                            .allowsHitTesting(frozen == nil)
+                            // ⚠️ CORRETTO A482 (01/01/2027; mandato A482, par. 4) — prima: `.allowsHitTesting(frozen == nil)`
+                            // sul contenuto, e le levette si staccavano dalle righe. Il perche' sopra `backupPageVeil`.
+                            .backupPageVeil(isOn: frozen != nil)
                     }
                     // https://developer.apple.com/documentation/swiftui/scrolldismisseskeyboardmode/immediately, iOS 16
                     .scrollDismissesKeyboard(.immediately)

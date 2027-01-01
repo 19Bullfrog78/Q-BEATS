@@ -28,7 +28,6 @@ enum BackupPageMetrics {
     static let aboveBar: CGFloat = 11             // .grab: 6 e 5, il posto della maniglia
     static let barHeight: CGFloat = 56            // .bar, .ttl
     static let backGap: CGFloat = 6               // .bar .l svg
-    static let barOffOpacity: Double = 0.32       // .bar .l.dis
     static let aboveBarRule: CGFloat = 2          // .scr.lnn: 69 dal bordo, 11 + 56 + 2
 
     // La freccia
@@ -278,6 +277,8 @@ enum BackupPageBarLeft {
 struct BackupPageBar: View {
     let title: String
     let left: BackupPageBarLeft
+    /// Falso: il tasto di sinistra non risponde, e non cambia aspetto.
+    /// ⚠️ CORRETTO A482 (01/01/2027; mandato A482, par. 2) — prima: opacita' 0,32 (.bar .l.dis).
     let isLeftOn: Bool
     /// Il filo sotto: solo nelle pagine dietro.
     let showsRule: Bool
@@ -341,7 +342,6 @@ struct BackupPageBar: View {
             .foregroundColor(BackupPageColor.grey)
             .lineLimit(1)
             .fixedSize()
-            .opacity(isLeftOn ? 1 : BackupPageMetrics.barOffOpacity)
             .frame(minWidth: BackupPageMetrics.minTouch, minHeight: Self.height(sf), alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -624,6 +624,24 @@ struct BackupFirstPageScroll<Content: View>: View {
             return geo.frame(in: space).maxY
         } else {
             return geo.frame(in: .global).maxY
+        }
+    }
+}
+
+extension View {
+    /// Il velo sul contenuto di una prima pagina, dentro lo scorrimento: «al lavoro» prende lui i tocchi, e sotto non arriva
+    /// niente. Non si vede e per la voce non c'e'; lo scorrere resta.
+    ///
+    /// A482 (01/01/2027; mandato A482, par. 3 e 4) — il contenuto non cambia, cambia solo il velo. Quando `.allowsHitTesting`
+    /// cambiava sul contenuto SwiftUI metteva una vista in piu' fra le levette, che sono di UIKit, e chi le contiene; se nello
+    /// stesso aggiornamento la tastiera si chiudeva, le levette ripartivano da 220-315 punti piu' in basso e risalivano in
+    /// 0,3 s. Misurato sul simulatore, iOS 26.2: quel cambio da solo basta, e senza di lui restano ferme.
+    func backupPageVeil(isOn: Bool) -> some View {
+        overlay {
+            Color.clear
+                .contentShape(Rectangle())
+                .allowsHitTesting(isOn)
+                .accessibilityHidden(true)
         }
     }
 }

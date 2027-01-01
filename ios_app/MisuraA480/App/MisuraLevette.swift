@@ -11,6 +11,10 @@ enum MisuraLevetteScelte {
         .intersection(1...5)
     static let condividi = UserDefaults.standard.string(forKey: "condividi") == "si"
     static let contaTocchi = UserDefaults.standard.string(forKey: "contatocchi") == "si"
+    /// Con la cura: il velo di `backupPageVeil`. Senza: `.allowsHitTesting` sul contenuto, com'era in BackupView a 7c4f19e0.
+    static let cura = UserDefaults.standard.string(forKey: "cura") == "si"
+    /// (in piu') «Songs» e «Shows» aprono una pagina sopra, come `BackupView.open`.
+    static let apre = UserDefaults.standard.string(forKey: "apre") == "si"
     /// Dopo quanti secondi il banco torna normale da solo.
     static let torna = Double(UserDefaults.standard.string(forKey: "torna") ?? "") ?? 3
     static let uscita = UserDefaults.standard.string(forKey: "uscita") ?? ""
@@ -29,6 +33,8 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
     private struct Pista {
         var vista: UISwitch
         let y0: Double
+        /// Nelle coordinate del foglio: quando iOS lo rimpicciolisce sotto la condivisione questo non cambia.
+        let netto0: Double
         let dentro0: Double
         var catena: [UIView]
         var cambiPadre = 0
@@ -53,6 +59,10 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
     private var conta: [String: Int] = [:]
     private var tocchiLavoro = 0
     private var tocchiLiberi = 0
+    private var guardia: CADisplayLink?
+    private var guardato: UIScrollView?
+    private var guardato0 = 0.0
+    private var scorso = 0.0
     private var spia: MisuraTocchi?
 
     private var link: CADisplayLink?
@@ -98,6 +108,17 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
 
     func alLavoro(_ nuovo: Bool) {
         lavoro = nuovo
+        if MisuraLevetteScelte.contaTocchi {
+            guardia?.invalidate()
+            guardia = nil
+            if nuovo, let levetta = Self.levette().first {
+                guardato = Self.catena(levetta).compactMap { $0 as? UIScrollView }.first
+                guardato0 = guardato.map { Self.scorrimento($0) } ?? 0
+                let nuova = CADisplayLink(target: self, selector: #selector(guarda))
+                nuova.add(to: .main, forMode: .common)
+                guardia = nuova
+            }
+        }
         pubblica()
     }
 
@@ -118,6 +139,12 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
         pubblica()
     }
 
+    /// Quanto e' scorso il contenuto «al lavoro».
+    @objc private func guarda() {
+        guard let guardato else { return }
+        scorso = max(scorso, abs(Self.scorrimento(guardato) - guardato0))
+    }
+
     fileprivate func tocco() {
         if lavoro { tocchiLavoro += 1 } else { tocchiLiberi += 1 }
         pubblica()
@@ -128,7 +155,8 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
         let gesti = ["songs", "shows", "levetta", "audio", "info", "export", "cancel"]
             .map { "\($0)=\(conta[$0] ?? 0)" }.joined(separator: " ")
         let nuova = "fuoco=\(fuoco) cadute=\(cadute) \(gesti) impostazioni=\(impostazioni) testo=[\(testo.lowercased())] "
-            + "lavoro=\(lavoro) tocchiLavoro=\(tocchiLavoro) tocchiLiberi=\(tocchiLiberi)"
+            + "lavoro=\(lavoro) tocchiLavoro=\(tocchiLavoro) tocchiLiberi=\(tocchiLiberi) "
+            + String(format: "scorso=%.0f", scorso)
         if nuova != riga { riga = nuova }
     }
 
@@ -140,13 +168,15 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
         tempo = .misura
         evento = nome
         inizio = CACurrentMediaTime()
-        for vista in Self.levette() {
+        let trovate = Self.levette()
+        foglio = trovate.first.flatMap { Self.foglio($0) }
+        for vista in trovate {
             let catena = Self.catena(vista)
             tenute += catena
-            piste.append(Pista(vista: vista, y0: Self.y(vista), dentro0: Self.y(Self.dentro(vista)), catena: catena))
+            piste.append(Pista(vista: vista, y0: Self.y(vista), netto0: Self.y(vista, in: foglio),
+                               dentro0: Self.y(Self.dentro(vista), in: foglio), catena: catena))
         }
         if let prima = piste.first {
-            foglio = Self.foglio(prima.vista)
             foglio0 = foglio.map { Self.y($0) } ?? 0
             scorre = prima.catena.compactMap { $0 as? UIScrollView }.first
             scorre0 = scorre.map { Self.scorrimento($0) } ?? 0
@@ -187,8 +217,8 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
                 tenute += catena
             }
             let mossa = Self.y(vista) - piste[i].y0
-            let netta = mossa - mossaFoglio
-            let interna = Self.y(Self.dentro(vista)) - piste[i].dentro0 - mossaFoglio
+            let netta = Self.y(vista, in: foglio) - piste[i].netto0
+            let interna = Self.y(Self.dentro(vista), in: foglio) - piste[i].dentro0
             if abs(mossa) > abs(piste[i].massimo) { piste[i].massimo = mossa }
             if abs(netta) > abs(piste[i].netto) { piste[i].netto = netta }
             if abs(interna) > abs(piste[i].dentro) { piste[i].dentro = interna }
@@ -282,11 +312,12 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
         Double((vista.layer.presentation() ?? vista.layer).bounds.minY)
     }
 
-    /// La cima della vista sullo schermo, coi livelli che si vedono (`CALayer.presentation()`), da lei fino alla finestra.
-    private static func y(_ vista: UIView) -> Double {
+    /// La cima della vista sullo schermo, coi livelli che si vedono (`CALayer.presentation()`), da lei fino alla finestra o
+    /// fino al foglio.
+    private static func y(_ vista: UIView, in foglio: UIView? = nil) -> Double {
         var punto = (vista.layer.presentation() ?? vista.layer).bounds.origin
         var strato: CALayer? = vista.layer
-        while let uno = strato {
+        while let uno = strato, uno !== foglio?.layer {
             let visto = uno.presentation() ?? uno
             let riquadro = visto.bounds
             let daPerno = CGPoint(x: punto.x - riquadro.minX - visto.anchorPoint.x * riquadro.width,
@@ -382,7 +413,7 @@ struct MisuraLevette: View {
                     .allowsHitTesting(pagina == nil)
                     .accessibilityHidden(pagina != nil)
                 ZStack {
-                    if pagina != nil { Color.clear.transition(.move(edge: .trailing)) }
+                    if pagina != nil { QStageTheme.bg.transition(.move(edge: .trailing)) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: pagina)
@@ -419,8 +450,13 @@ struct MisuraLevette: View {
             VStack(spacing: 0) {
                 ScrollViewReader { _ in
                     BackupFirstPageScroll(sf: sf) {
-                        contenuto(sf: sf)
-                            .allowsHitTesting(!occupato(2))
+                        if MisuraLevetteScelte.cura {
+                            contenuto(sf: sf)
+                                .backupPageVeil(isOn: occupato(2))
+                        } else {
+                            contenuto(sf: sf)
+                                .allowsHitTesting(!occupato(2))
+                        }
                     }
                     .scrollDismissesKeyboard(.immediately)
                 }
@@ -462,6 +498,7 @@ struct MisuraLevette: View {
     private func apri(_ gesto: String) {
         strumento.parti(gesto)
         isNameFocused = false
+        if MisuraLevetteScelte.apre { pagina = 1 }
         strumento.segna(gesto)
     }
 
