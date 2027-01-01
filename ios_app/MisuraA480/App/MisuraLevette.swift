@@ -143,6 +143,8 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
     @objc private func guarda() {
         guard let guardato else { return }
         scorso = max(scorso, abs(Self.scorrimento(guardato) - guardato0))
+        // Subito, se no la prova legge quello di prima.
+        pubblica()
     }
 
     fileprivate func tocco() {

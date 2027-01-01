@@ -274,6 +274,26 @@ final class MisuraLevetteProve: XCTestCase {
                   "Cancel: \(c.0) punti diversi su \(c.2), \(c.1) chiari | controllo, spostata di un punto: \(e.0) diversi")
     }
 
+    /// In piu': «al lavoro» lo scorrere resta come senza la cura.
+    @MainActor
+    func testP5Scorrere() {
+        intesta()
+        for cura in ["no", "si"] {
+            guard let app = prepara(["-cose", "12345", "-condividi", "no", "-torna", "20", "-contatocchi", "si", "-cura", cura]) else {
+                continue
+            }
+            let levetta = app.switches.element(boundBy: 0).frame
+            tocca(app, mezzo(app.buttons["Export"]))
+            pausa(2.5)
+            let da = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: levetta.minX - 60, dy: levetta.maxY + 60))
+            da.press(forDuration: 0.05, thenDragTo: da.withOffset(CGVector(dx: 0, dy: -120)))
+            pausa(1)
+            let dopo = stato(app)
+            controlla("al lavoro, lo scorrere, cura \(cura)", dopo.contains("lavoro=true") && !dopo.hasSuffix("scorso=0"), dopo)
+        }
+    }
+
     /// Il tocco fuori dal campo di A481, con la cura montata e il foglio non «al lavoro».
     @MainActor
     func testP4FuoriDalCampo() {
