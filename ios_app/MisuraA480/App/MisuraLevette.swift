@@ -472,7 +472,7 @@ struct MisuraLevette: View {
                     .scrollDismissesKeyboard(.immediately)
                 }
                 // A483: `BackupPageFooter`, o la sua copia con «-copia si».
-                MisuraPiede(mode: occupato(4) || tastoPrima ? .busy : .on,
+                MisuraPiede(chiesto: occupato(4) || tastoPrima ? .busy : .on,
                             safeBottom: CGFloat(space.safeBottom),
                             isLow: BackupSheetRules.isLow(height: space.height, sf: Double(sf)),
                             keyboard: CGFloat(space.keyboard), sf: sf) { esporta() }

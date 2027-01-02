@@ -150,7 +150,14 @@ final class MisuraAnelloProve: XCTestCase {
             return nil
         }
         let riquadro = tasto.frame
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: riquadro.midX, dy: riquadro.midY)).tap()
+        let punto = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: riquadro.midX, dy: riquadro.midY))
+        punto.tap()
+        // Lo strumento scrive dopo la durata: se dopo 20 secondi non c'e' niente e il banco non e' «al lavoro», il tocco si e' perso (run
+        // #204, simulatore inceppato). Niente e' cominciato: si ripete una volta, e si dice.
+        if !aspetta(20, { self.letto().hasPrefix("giro=\(giro) ") }), stato(app).contains("export=\(giro - 1) ") {
+            stampa("(tocco perso, ripetuto) \(nome)")
+            punto.tap()
+        }
         guard aspetta(90, { self.letto().hasPrefix("giro=\(giro) ") && self.letto().hasSuffix("FINE") }) else {
             guasto("la misura non arriva: \(nome): \(letto())")
             return nil
@@ -255,6 +262,71 @@ final class MisuraAnelloProve: XCTestCase {
             let caso = Caso(nome: "P, il tasto curato a tastiera chiusa" + (quiet ? ", .quiet" : ""), aperta: false, quiet: quiet)
             if misura(caso, atteso: .centrato) != nil { curato(caso.nome, letto()) }
         }
+    }
+
+    /// La P persa nella run #204, tre avvii.
+    @MainActor
+    func testB3Chiusa() {
+        intesta()
+        for giro in 1...3 {
+            let caso = Caso(nome: "P, il tasto curato a tastiera chiusa, avvio \(giro)", aperta: false)
+            if misura(caso, atteso: .centrato) != nil { curato(caso.nome, letto()) }
+        }
+    }
+
+    /// Le foto nei posti dell'app: il tasto in basso nel foglio, coi titoli e i ruoli dei quattro posti che lo usano, curato e copia.
+    @MainActor
+    func testB4FotoNeiPosti() {
+        intesta()
+        let posti: [(nome: String, titolo: String, ruolo: String, spento: Bool, tastiera: Bool)] = [
+            ("Export", "Export", "primary", false, false), ("Export, tastiera aperta", "Export", "primary", false, true),
+            ("Import", "Import", "primary", false, false), ("Import spento", "Import", "primary", true, false),
+            ("Restore from this backup", "Restore from this backup", "quiet", false, false), ("Close", "Close", "quiet", false, false)
+        ]
+        for posto in posti {
+            var foto: [(UIImage, CGRect)] = []
+            var largo: CGFloat = 0
+            for copia in ["no", "si"] {
+                let app = avvia(["-schermo", "levette", "-strumento", "anello", "-cose", "12345", "-cura", "si", "-copia", copia,
+                                 "-titolo", posto.titolo, "-ruolo", posto.ruolo, "-spento", posto.spento ? "si" : "no"])
+                guard app.buttons[posto.titolo].waitForExistence(timeout: 60) else {
+                    guasto("non trovo il tasto: \(posto.nome)")
+                    return
+                }
+                if posto.tastiera { guard apri(app, scrivi: false) else { return } }
+                pausa(2)
+                foto.append((XCUIScreen.main.screenshot().image, app.buttons[posto.titolo].frame))
+                largo = app.frame.width
+            }
+            let riquadro = foto[0].1
+            guard riquadro == foto[1].1, let quanti = diversi(foto[0].0, riquadro, foto[1].0, riquadro, largo: largo, posto.nome),
+                  let mossi = diversi(foto[0].0, riquadro, foto[0].0, riquadro.offsetBy(dx: 1, dy: 0), largo: largo, nil) else {
+                guasto("le foto non si leggono o il tasto non e' nello stesso posto: \(posto.nome): \(riquadro) \(foto[1].1)")
+                continue
+            }
+            let dove = spostata(foto[0].0, foto[1].0, riquadro, largo: largo)
+            let esito = quanti.0 == 0 && mossi.0 > 0 ? "TORNA" : "NON TORNA"
+            stampa("foto nel foglio, \(posto.nome) | y \(riquadro.minY) alto \(riquadro.height) | \(quanti.0) punti diversi su "
+                   + "\(quanti.1) | scritta curata: \(dove) | controllo, spostata di un punto: \(mossi.0) diversi | \(esito)")
+        }
+    }
+
+    /// Di quanti pixel va spostata la scritta della copia per essere quella curata, guardando solo l'interno del tasto.
+    private func spostata(_ curata: UIImage, _ copia: UIImage, _ riquadro: CGRect, largo: CGFloat) -> String {
+        let scala = (copia.cgImage.map { CGFloat($0.width) } ?? largo) / largo
+        let interno = riquadro.insetBy(dx: 30, dy: 13)
+        let (x0, y0) = ((interno.minX * scala).rounded(), (interno.minY * scala).rounded())
+        let (w, h) = ((interno.width * scala).rounded(), (interno.height * scala).rounded())
+        // Un quarto di pixel dentro: `integral` rende sempre gli stessi pixel interi.
+        func pezzo(_ dx: Int, _ dy: Int) -> CGRect {
+            CGRect(x: (x0 - CGFloat(dx) + 0.25) / scala, y: (y0 - CGFloat(dy) + 0.25) / scala,
+                   width: (w - 0.5) / scala, height: (h - 0.5) / scala)
+        }
+        guard let a = punti(curata, pezzo(0, 0), largo: largo) else { return "non si legge" }
+        for (x, y) in [(0, 0), (0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            if let b = punti(copia, pezzo(x, y), largo: largo), a.1 == b.1 { return "spostata di \(x),\(y) pixel" }
+        }
+        return "diversa, non solo spostata"
     }
 
     /// Tornato normale: niente anello, la scritta com'era; poi un secondo «Export» a tastiera aperta.

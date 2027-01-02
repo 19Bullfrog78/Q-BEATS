@@ -56,18 +56,38 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
-            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB1Cura \
-            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB2Ritorno \
-            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA3Foto \
-            -only-testing:MisuraA480Prove/MisuraLevetteProve/testP6ColTastoCurato \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB3Chiusa \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB4FotoNeiPosti \
             -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
+
+      # A483: le stesse foto su un iPhone 13, 390 punti come quello di Mauro: li' gli arrotondamenti al pixel sono altri.
+      - name: Le foto su un iPhone 13
+        if: always() && env.UDID != ''
+        working-directory: ios_app
+        run: |
+          set -o pipefail
+          TREDICI=$(xcrun simctl create "Misura iPhone 13" com.apple.CoreSimulator.SimDeviceType.iPhone-13 \
+            com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          xcrun simctl shutdown "$UDID" || true
+          xcrun simctl boot "$TREDICI"
+          xcrun simctl bootstatus "$TREDICI" -b
+          xcrun simctl spawn "$TREDICI" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+          TEST_RUNNER_MISURA_FILE="$RUNNER_TEMP/misura.txt" xcodebuild test-without-building \
+            -project QBeats.xcodeproj \
+            -scheme MisuraA480 \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$TREDICI" \
+            -parallel-testing-enabled NO \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB4FotoNeiPosti \
+            -resultBundlePath "$RUNNER_TEMP/misura13.xcresult" \
+            2>&1 | tee -a ../build_output.txt
 
       # A483, in piu': lo schermo registrato, per guardare con gli occhi quello che dicono i numeri. Fuori dalla misura, perche'
       # registrare rallenta il simulatore.
       - name: Filmato
-        if: always() && env.UDID != ''
-        continue-on-error: true
+        # Fatto nella #204.
+        if: false
         working-directory: ios_app
         run: |
           xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$RUNNER_TEMP/filmato.mp4" &
@@ -102,6 +122,7 @@ jobs:
           name: misura-a483
           path: |
             ${{ runner.temp }}/misura.xcresult
+            ${{ runner.temp }}/misura13.xcresult
             ${{ runner.temp }}/misura.txt
             ${{ runner.temp }}/filmato.txt
             ${{ runner.temp }}/filmato.mp4

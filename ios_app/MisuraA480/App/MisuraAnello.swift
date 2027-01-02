@@ -21,7 +21,12 @@ enum MisuraAnelloScelte {
     static let copia = voce("copia") == "si"
     static let variante = Variante(rawValue: voce("variante")) ?? .nessuna
     static let ruolo: BackupPageButton.Role = voce("ruolo") == "quiet" ? .quiet : .primary
-    static var titolo: String { ruolo == .quiet ? "Restore from this backup" : BackupPageText.export }
+    static var titolo: String {
+        if !voce("titolo").isEmpty { return voce("titolo") }
+        return ruolo == .quiet ? "Restore from this backup" : BackupPageText.export
+    }
+    /// Il tasto spento, per le foto.
+    static let spento = voce("spento") == "si"
     /// Per quanti secondi dal tocco si guarda.
     static let durata = Double(voce("durata")) ?? 2
     static let contaGiri = voce("contagiri") == "si"
@@ -416,12 +421,14 @@ private struct MisuraCopiaCerchi: View {
 
 /// `BackupPageFooter` a master, col tasto vero o con la copia (`-copia si`).
 struct MisuraPiede: View {
-    let mode: BackupPageButton.Mode
+    let chiesto: BackupPageButton.Mode
     let safeBottom: CGFloat
     let isLow: Bool
     let keyboard: CGFloat
     let sf: CGFloat
     let action: () -> Void
+
+    private var mode: BackupPageButton.Mode { MisuraAnelloScelte.spento ? .off : chiesto }
 
     var body: some View {
         if MisuraAnelloScelte.copia {
