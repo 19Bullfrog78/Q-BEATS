@@ -161,7 +161,10 @@ final class MisuraAnelloStrumento: NSObject {
         let lontani = visti.filter { ($0.distanza ?? 0) > 1 }
         let peggio = visti.max(by: { ($0.distanza ?? 0) < ($1.distanza ?? 0) })
         let fine = ultimo.centro.y
-        let inDiscesa = visti.filter { abs(($0.tasto?.centro.y ?? fine) - fine) > 1 }.count
+        // In discesa: prima che il tasto arrivi al suo punto piu' basso. In A+ dopo risale un poco, col foglio che iOS rimpicciolisce.
+        let fondo = conTasto.compactMap { $0.tasto?.centro.y }.max() ?? fine
+        let arrivato = conTasto.first(where: { ($0.tasto?.centro.y ?? 0) >= fondo - 1 })?.ms ?? 0
+        let inDiscesa = visti.filter { $0.ms < arrivato }.count
         var tutto = 0, parte = 0
         for uno in visti {
             guard let t = uno.tasto?.riquadro.insetBy(dx: -0.5, dy: -0.5), let a = uno.anello?.riquadro else { continue }
@@ -180,7 +183,7 @@ final class MisuraAnelloStrumento: NSObject {
         var pezzi: [String] = []
         let persi = fotogrammi.count - conTasto.count
         pezzi.append("giro=\(giro) fotogrammi=\(fotogrammi.count) senzaTasto=\(persi) anelloPrima=\(anelliPrima)")
-        pezzi.append(String(format: "tasto da y=%.1f a y=%.1f", Double(primo.centro.y), Double(fine)))
+        pezzi.append(String(format: "tasto da y=%.1f a y=%.1f fondo=%.1f", Double(primo.centro.y), Double(fine), Double(fondo)))
         pezzi.append("senzaScritta=\(quandoSenza) primoAnello=\(quandoAnello) vuoti=\(vuoti)")
         pezzi.append("fotogrammiAnello=\(visti.count) inDiscesa=\(inDiscesa)")
         pezzi.append(String(format: "massima=%.1f a %d ms", peggio?.distanza ?? 0, peggio?.ms ?? 0))

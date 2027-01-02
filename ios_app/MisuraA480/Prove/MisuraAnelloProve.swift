@@ -135,8 +135,8 @@ final class MisuraAnelloProve: XCTestCase {
         return true
     }
 
-    private func scelte(_ caso: Caso) -> [String] {
-        ["-schermo", "levette", "-strumento", "anello", "-cose", "12345", "-cura", "si", "-torna", "4",
+    private func scelte(_ caso: Caso, torna: String = "4") -> [String] {
+        ["-schermo", "levette", "-strumento", "anello", "-cose", "12345", "-cura", "si", "-torna", torna,
          "-durata", caso.variante == "T4" ? "3.2" : "2", "-condividi", caso.condividi ? "si" : "no",
          "-copia", caso.copia ? "si" : "no", "-variante", caso.variante, "-ruolo", caso.quiet ? "quiet" : "primary"]
     }
@@ -219,6 +219,83 @@ final class MisuraAnelloProve: XCTestCase {
         }
     }
 
+    // MARK: La prova della cura (mandato A483, par. 4, e seguito 1, par. 3)
+
+    /// Il tasto vero curato: centrato, e l'anello c'e' dal primo fotogramma senza la scritta; la scritta e il fondo non sfumano.
+    @MainActor
+    private func curato(_ nome: String, _ riga: String) {
+        let torna = numero("vuoti", riga) == 0 && numero("senzaScritta", riga) != nil
+            && numero("senzaScritta", riga) == numero("primoAnello", riga) && numero("scrittaSfuma", riga) == 0
+            && numero("anelloSfuma", riga) == 0 && numero("colori", riga) == 1
+        stampa("di colpo, \(nome) | \(torna ? "TORNA" : "NON TORNA")")
+        XCTAssertTrue(torna, "l'anello non compare di colpo, o qualcosa sfuma: \(nome)")
+    }
+
+    @MainActor
+    func testB1Cura() {
+        intesta()
+        var fondi: [String: [Double]] = [:]
+        for giro in 1...3 {
+            let vero = Caso(nome: "A, il tasto curato, avvio \(giro)")
+            if misura(vero, atteso: .centrato) != nil {
+                curato(vero.nome, letto())
+                fondi["curato", default: []].append(numero("fondo", letto()) ?? 0)
+            }
+            if misura(Caso(nome: "A, copia, senza la cura, avvio \(giro)", copia: true), atteso: .lontano) != nil {
+                fondi["copia", default: []].append(numero("fondo", letto()) ?? 0)
+            }
+        }
+        let tutti = fondi.values.flatMap { $0 }
+        let scarto = (tutti.max() ?? 99) - (tutti.min() ?? 0)
+        stampa("dove si ferma il tasto | curato \(fondi["curato"] ?? []) copia \(fondi["copia"] ?? []) | "
+               + (tutti.count == 6 && scarto <= 1 ? "TORNA" : "NON TORNA"))
+        XCTAssertTrue(tutti.count == 6 && scarto <= 1, "il tasto curato non si ferma dove si ferma la copia")
+        for giro in 1...3 { misura(Caso(nome: "A+, il tasto curato, avvio \(giro)", condividi: true), atteso: .centrato) }
+        for quiet in [false, true] {
+            let caso = Caso(nome: "P, il tasto curato a tastiera chiusa" + (quiet ? ", .quiet" : ""), aperta: false, quiet: quiet)
+            if misura(caso, atteso: .centrato) != nil { curato(caso.nome, letto()) }
+        }
+    }
+
+    /// Tornato normale: niente anello, la scritta com'era; poi un secondo «Export» a tastiera aperta.
+    @MainActor
+    func testB2Ritorno() {
+        let caso = Caso(nome: "il primo Export")
+        let app = avvia(scelte(caso, torna: "6"))
+        let tasto = app.buttons["Export"]
+        guard tasto.waitForExistence(timeout: 60) else {
+            guasto("non trovo Export")
+            return
+        }
+        pausa(2)
+        let posto = tasto.frame, largo = app.frame.width
+        let prima = XCUIScreen.main.screenshot().image
+        guard apri(app, scrivi: true), toccaEleggi(app, caso, giro: 1, caso.nome) == .centrato else {
+            guasto("il primo Export non e' centrato o non si legge")
+            return
+        }
+        let alLavoro = XCUIScreen.main.screenshot().image
+        guard aspetta(60, { self.stato(app).contains("lavoro=false") }) else {
+            guasto("il banco non torna normale: \(stato(app))")
+            return
+        }
+        pausa(1)
+        let dopo = XCUIScreen.main.screenshot().image
+        guard let quanti = diversi(prima, posto, dopo, posto, largo: largo, "tornato normale"),
+              let vede = diversi(prima, posto, alLavoro, posto, largo: largo, "al lavoro") else {
+            guasto("le foto del ritorno non si leggono")
+            return
+        }
+        let torna = quanti.0 == 0 && vede.0 > 0 && tasto.frame == posto
+        stampa("tornato normale, il tasto come prima del tocco | \(quanti.0) punti diversi su \(quanti.1) | controllo, al lavoro: "
+               + "\(vede.0) diversi | \(torna ? "TORNA" : "NON TORNA")")
+        XCTAssertTrue(torna, "tornato normale il tasto non e' quello di prima")
+        let secondo = "il secondo Export a tastiera aperta"
+        guard apri(app, scrivi: false) else { return }
+        XCTAssertEqual(toccaEleggi(app, caso, giro: 2, secondo), .centrato, "non torna: \(secondo)")
+        curato(secondo, letto())
+    }
+
     // MARK: Le foto
 
     /// Il tasto acceso, spento e `.quiet`: vero e copia, punto per punto.
@@ -289,11 +366,11 @@ final class MisuraAnelloProve: XCTestCase {
 
     // MARK: In piu', il filmato
 
-    /// Gira da solo, mentre la macchina registra lo schermo: il tasto vero, e T1.
+    /// Gira da solo, mentre la macchina registra lo schermo: il tasto curato, e la copia senza la cura.
     @MainActor
     func testZFilmato() {
         intesta()
-        misura(Caso(nome: "filmato, il tasto vero"))
-        misura(Caso(nome: "filmato, T1", copia: true, variante: "T1"))
+        misura(Caso(nome: "filmato, il tasto curato"))
+        misura(Caso(nome: "filmato, la copia senza la cura", copia: true))
     }
 }

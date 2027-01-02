@@ -157,6 +157,13 @@ final class MisuraLevetteProve: XCTestCase {
         misura(Caso(nome: "A+, con la cura", cose: "12345", condividi: true, cura: true), atteso: true)
     }
 
+    /// A483: le levette di A482 restano ferme anche col tasto curato per l'anello.
+    @MainActor
+    func testP6ColTastoCurato() {
+        intesta()
+        misura(Caso(nome: "A, con la cura di A482 e il tasto curato di A483", cose: "12345", cura: true), atteso: true)
+    }
+
     @MainActor
     func testP2AltriModi() {
         misura(Caso(nome: "E, con la cura, il tasto done", cura: true, tocco: {

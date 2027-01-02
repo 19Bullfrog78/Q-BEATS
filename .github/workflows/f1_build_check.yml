@@ -56,9 +56,10 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
-            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA1Causa \
-            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA2Giri \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB1Cura \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testB2Ritorno \
             -only-testing:MisuraA480Prove/MisuraAnelloProve/testA3Foto \
+            -only-testing:MisuraA480Prove/MisuraLevetteProve/testP6ColTastoCurato \
             -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
 
