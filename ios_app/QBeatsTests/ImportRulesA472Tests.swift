@@ -95,7 +95,8 @@ final class A472PianoTests: XCTestCase {
             let without = a472Plan(m, chosen: chosen)
             XCTAssertEqual(without.songsToAdd.count, 0)
             XCTAssertEqual(without.rejected.map(\.name), ["Fuori misura"], "spuntata o no")
-            XCTAssertEqual(without.shortenedShows.map(\.headline), ["Sagra \u{00B7} no songs"])
+            XCTAssertEqual(without.shortenedShows.map(\.name), ["Sagra"])
+            XCTAssertEqual(without.shortenedShows.map { [$0.remainingCount, $0.originalCount] }, [[0, 1]])
             // Il telefono ce l'ha, uguale o diversa: resta la sua, anche con «Replace», e lo show la tiene.
             for phone in [out, a472Song("La mia", id: out.id)] {
                 let with = a472Plan(m, chosen: chosen, replace: [out.id], phoneSongs: [phone])
@@ -374,8 +375,8 @@ final class A472PassoUnicoTests: XCTestCase {
         ])
         XCTAssertEqual(plan.shortenedShows, outcome.report.shortenedShows, "la previsione e' uguale")
         XCTAssertTrue(a472SameShows(plan.setlists, Array(shows.dropFirst())))
-        XCTAssertEqual(outcome.report.shortenedShows.map(\.headline), ["Misto \u{00B7} 4 of 8 songs",
-                                                                       "Resta vuoto \u{00B7} no songs"])
+        XCTAssertEqual(outcome.report.shortenedShows.map { ImportSheetText.songsLeft($0.remainingCount, of: $0.originalCount) },
+                       ["4 of 8 songs", "no songs"])
     }
 
     /// c) una sostituita si accorcia come una nuova; il confronto «uguale» guarda lo show com'e' nel backup.
@@ -703,10 +704,11 @@ final class A472NomiVuotiTests: XCTestCase {
 
     func testG2_LoShowAccorciatoSenzaNome() {
         for name in ["", "  "] {
-            XCTAssertEqual(AdmissibilityText.showShortened(name: name, remaining: 11, original: 12),
-                           "Untitled show \u{00B7} 11 of 12 songs")
-            XCTAssertEqual(AdmissibilityText.showShortened(name: name, remaining: 0, original: 12),
-                           "Untitled show \u{00B7} no songs")
+            for (remaining, left) in [(11, "11 of 12 songs"), (0, "no songs")] {
+                let short = ImportShortenedShow(name: name, originalCount: 12, remainingCount: remaining, removed: [])
+                XCTAssertEqual(CatalogDeletion.showName(short.name), "Untitled show")
+                XCTAssertEqual(ImportSheetText.songsLeft(short.remainingCount, of: short.originalCount), left)
+            }
         }
     }
 

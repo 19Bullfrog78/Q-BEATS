@@ -12,6 +12,7 @@ struct CatalogImportRequest: Sendable {
     let songs: [Song]
     /// Gli id, fra quelle, che sostituiscono la canzone del telefono («Replace»); le altre sono nuove.
     /// ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima: «(«Backup»)».
+    /// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — «Replace» e' il nome nel codice: a schermo e' «Backup».
     let replacingSongIDs: Set<UUID>
     /// Gli show che entrano, com'erano nel backup (li accorcia il passo, `ImportShowTrim`), nell'ordine del backup.
     let setlists: [Setlist]
@@ -31,6 +32,8 @@ struct CatalogImportReport: Equatable, Sendable {
     var setlistsReplaced: [UUID] = []
     /// Solo gli show entrati a cui manca qualche canzone, nell'ordine del backup.
     var shortenedShows: [ImportShortenedShow] = []
+    /// A476 (30/12/2026; mandato A476, par. 5.1) — lo stesso dato per id dello show: com'e' quello che c'e' adesso.
+    var shortenedByID: [UUID: ImportShortenedShow] = [:]
     var backtracksMerged = 0
 
     /// Le canzoni entrate, nuove o sostituite.
@@ -69,6 +72,7 @@ enum CatalogImportStep {
             case .notEntered: continue
             }
             if let shortened = trimmed.shortened { report.shortenedShows.append(shortened) }
+            report.shortenedByID[show.id] = trimmed.shortened
         }
 
         // Le analisi: il merge e' quello di BacktrackFile.merged, come prima di A472. La base di una canzone che alla fine

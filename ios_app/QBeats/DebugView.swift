@@ -12,7 +12,8 @@ struct DebugView: View {
 
     // --- Backup / Restore (.qbeats) — strumenti di TEST device (B7-A5c) ---
     // Gli ingressi export/import sono assenti dall'UI di produzione (BackupView
-    // orfana; import solo via onOpenURL — TD-backup-restore-no-ui, BUGS §1.3):
+    // la apre solo questa pagina; import solo via onOpenURL — TD-backup-restore-no-ui, BUGS §1.3):
+    // ⚠️ CORRETTO A479 (31/12/2026) — prima: «BackupView orfana»: da A464 la apre il Debug.
     // questi 2 pulsanti danno un round-trip REALE sul device (export → "Salva
     // su File" → re-import) per esercitare il restore A5c-2 su dati veri
     // (collisione id al re-import → ricostruzione Song duplicata, riga :219).
@@ -38,8 +39,6 @@ struct DebugView: View {
     @State private var activeModal: ActiveModal? = nil
     @State private var showImporter = false
     @State private var backupError: String? = nil
-    /// A448 (par. 2.8): l'errore e' un rifiuto dell'export: la riga di CD col divieto, senza il «Export fallito» davanti.
-    @State private var backupRefused = false
     // --- A443 SEGUITO-1 — lo strumento di prova dei file del catalogo (Models/CatalogTestBench.swift) ---
     // nil finche' il caricamento non e' finito: lo stato dice «caricamento non finito» e ogni tasto e' spento.
     @State private var benchSnapshot: CatalogTestBenchSnapshot? = nil
@@ -83,8 +82,9 @@ struct DebugView: View {
     }
 
     // A464 (mandato A464, par. 2.7; Mauro, 15/12, b «C») — «Export backup (.qbeats)» apre BackupView, che ha gia' le
-    // scelte: tutte le canzoni, tutti gli show, «App settings» acceso, «Include audio» acceso. Il resto della schermata non
+    // scelte: tutte le canzoni, tutti gli show, «App settings» acceso, «Audio» acceso. Il resto della schermata non
     // cambia; e' un foglio di sistema, come quello dell'import.
+    // ⚠️ CORRETTO A479 (31/12/2026) — prima: ««Include audio» acceso».
     // ⚠️ CORRETTO A464 (TD-backup-del-debug-senza-basi-e-senza-impostazioni) — qui c'era `doDebugExport()`, che esportava
     // diretto con «settings: nil» e «includeAudio: false»: tolta.
 
@@ -244,7 +244,6 @@ struct DebugView: View {
 
     private func handleImporterResult(_ result: Result<URL, Error>) {
         backupError = nil
-        backupRefused = false
         switch result {
         case .success(let url):
             Task {
@@ -318,11 +317,7 @@ struct DebugView: View {
                     .tint(.indigo)
 
                     if let err = backupError {
-                        if backupRefused {
-                            CatalogRefusalRow(text: err)
-                        } else {
-                            Text(err).foregroundColor(.red).font(.caption)
-                        }
+                        Text(err).foregroundColor(.red).font(.caption)
                     }
                     Text("Export → foglio di condivisione → \"Salva su File\". Poi Import → scegli il .qbeats da File.")
                         .font(.caption2).foregroundColor(.secondary)

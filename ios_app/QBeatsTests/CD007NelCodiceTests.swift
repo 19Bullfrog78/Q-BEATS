@@ -121,15 +121,12 @@ final class CD007NelCodiceTests: XCTestCase {
     // MARK: - b) «no songs»
 
     func testAnEmptyShowSaysNoSongs() {
-        XCTAssertEqual(utf8(AdmissibilityText.showShortened(name: "Sagra", remaining: 0, original: 1)),
-                       utf8("Sagra \u{00B7} no songs"))
-        XCTAssertEqual(utf8(AdmissibilityText.showShortened(name: "Sagra", remaining: 0, original: 8)),
-                       utf8("Sagra \u{00B7} no songs"))
-        XCTAssertEqual(utf8(AdmissibilityText.showShortened(name: "Sagra", remaining: 11, original: 12)),
-                       utf8("Sagra \u{00B7} 11 of 12 songs"))
+        XCTAssertEqual(utf8(ImportSheetText.songsLeft(0, of: 1)), utf8("no songs"))
+        XCTAssertEqual(utf8(ImportSheetText.songsLeft(0, of: 8)), utf8("no songs"))
+        XCTAssertEqual(utf8(ImportSheetText.songsLeft(11, of: 12)), utf8("11 of 12 songs"))
         let empty = ImportShortenedShow(name: "Sagra", originalCount: 8, remainingCount: 0,
                                         removed: [ImportRemovedSong(position: 1, name: "Highway Star")])
-        XCTAssertEqual(empty.headline, "Sagra \u{00B7} no songs")
+        XCTAssertEqual(ImportSheetText.songsLeft(empty.remainingCount, of: empty.originalCount), "no songs")
         XCTAssertEqual(empty.without, "Without #1 Highway Star")
     }
 

@@ -563,17 +563,10 @@ final class PortaImportImpostazioniTests: XCTestCase {
         let two = merge("{\"accentVolume\": 2, \"beatVolume\": -1, \"subdivVolume\": 0.1}")
         XCTAssertEqual(two.skipped, [.accentVolume, .beatVolume])
         XCTAssertEqual(two.line, .importedWithSkipped(2))
-        // I testi, a byte (CD006 _3, 6.5; il punto in mezzo e' U+00B7).
-        XCTAssertEqual(portaUTF8(ImportedSettingsLine.imported.text), portaUTF8("Settings imported"))
-        XCTAssertEqual(portaUTF8(ImportedSettingsLine.importedWithSkipped(2).text),
-                       portaUTF8("Settings imported \u{00B7} 2 not valid, skipped"))
-        XCTAssertEqual(portaUTF8(ImportedSettingsLine.importedWithSkipped(1).text),
-                       portaUTF8("Settings imported \u{00B7} 1 not valid, skipped"))
-        XCTAssertEqual(portaUTF8(ImportedSettingsLine.notImported.text),
-                       portaUTF8("Settings not imported: not valid"))
         // Ambra solo se qualcosa e' saltato.
         XCTAssertFalse(ImportedSettingsLine.imported.isAmber)
         XCTAssertTrue(ImportedSettingsLine.importedWithSkipped(1).isAmber)
+        XCTAssertTrue(ImportedSettingsLine.importedWithSkipped(2).isAmber)
         XCTAssertTrue(ImportedSettingsLine.notImported.isAmber)
     }
 
@@ -991,7 +984,8 @@ final class PortaImportAccentiTests: XCTestCase {
         XCTAssertEqual(plan.rejected.map(\.line), ["Accents not\u{00A0}valid", "Accents not\u{00A0}valid",
                                                    "Meter 19/4 \u{00B7} allowed 1\u{2013}16 beats"])
         XCTAssertEqual(plan.shortenedShows.count, 1)
-        XCTAssertEqual(plan.shortenedShows.first?.headline, "Prova porta \u{00B7} 1 of 4 songs")
+        XCTAssertEqual(plan.shortenedShows.map(\.name), ["Prova porta"])
+        XCTAssertEqual(plan.shortenedShows.map { [$0.remainingCount, $0.originalCount] }, [[1, 4]])
         XCTAssertEqual(plan.setlists.first?.songIDs, [entries[3].song.id])
     }
 }
@@ -1309,7 +1303,8 @@ final class PortaImportFileDiProvaTests: XCTestCase {
         XCTAssertEqual(plan.rejected.map(\.line), ["Accents not\u{00A0}valid", "Accents not\u{00A0}valid",
                                                    "Meter 19/4 \u{00B7} allowed 1\u{2013}16 beats"])
         XCTAssertEqual(plan.songsToAdd.map(\.name), ["Base strana", "Base buona"])
-        XCTAssertEqual(plan.shortenedShows.map(\.headline), ["Prova porta \u{00B7} 2 of 5 songs"])
+        XCTAssertEqual(plan.shortenedShows.map(\.name), ["Prova porta"])
+        XCTAssertEqual(plan.shortenedShows.map { [$0.remainingCount, $0.originalCount] }, [[2, 5]])
         XCTAssertEqual(plan.shortenedShows.map(\.without), ["Without #1 Accenti 7 and 2 more"])
 
         // Le basi: «cartella/base.wav» non e' un nome di file semplice; «prova_a462_base.wav» entra.
@@ -1326,7 +1321,7 @@ final class PortaImportFileDiProvaTests: XCTestCase {
         XCTAssertFalse(outcome.unreadable)
         XCTAssertEqual(outcome.skipped, [.beatVolume])
         XCTAssertEqual(outcome.applied.count, 8)
-        XCTAssertEqual(outcome.line.text, "Settings imported \u{00B7} 1 not valid, skipped")
+        XCTAssertEqual(outcome.line, .importedWithSkipped(1))
         XCTAssertTrue(outcome.line.isAmber)
         XCTAssertEqual(outcome.settings.beatVolume, AppSettings().beatVolume, accuracy: 1e-9)
     }

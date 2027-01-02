@@ -322,12 +322,62 @@ enum CatalogTemporaryRule {
 
 enum BackupFileName {
     /// «QBeats_AAAA-MM-GG_hh-mm-ss.qbeats», ora locale del telefono, cifre e calendario fissi (en_US_POSIX, gregoriano).
-    static func make(date: Date, timeZone: TimeZone = .current) -> String {
+    /// A478 (31/12/2026; mandato A478, par. 3 d; CD020 §3, firmato da Mauro il 22/12) — con un nome,
+    /// «Milano - AAAA-MM-GG_hh-mm-ss.qbeats». `name` e' quello scritto dall'utente; se tolti i segni non resta niente, il file
+    /// si chiama come senza nome.
+    static func make(date: Date, timeZone: TimeZone = .current, name: String? = nil) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd'_'HH-mm-ss"
-        return "QBeats_\(formatter.string(from: date)).qbeats"
+        let stamp = formatter.string(from: date)
+        let tail = " - \(stamp).qbeats"
+        if let name, let head = fitted(cleaned(name), before: tail) { return head + tail }
+        return "QBeats_\(stamp).qbeats"
+    }
+
+    /// Il nome senza i segni che un file non puo' avere sui telefoni e sui PC della band
+    /// (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file): «/ \ : |» diventano «-»; «* ? " < >» e i
+    /// caratteri di controllo si tolgono. Solo la categoria Cc: quelli di formato (Cf) tengono insieme le emoji composte. Poi
+    /// via gli spazi in testa e in coda e i punti in testa, finche' ce ne sono.
+    private static func cleaned(_ name: String) -> String {
+        var scalars: [Unicode.Scalar] = []
+        for scalar in name.unicodeScalars {
+            switch scalar {
+            case "/", "\\", ":", "|": scalars.append("-")
+            case "*", "?", "\"", "<", ">": continue
+            default:
+                if scalar.properties.generalCategory != .control { scalars.append(scalar) }
+            }
+        }
+        let start = scalars.firstIndex { $0 != "." && !isSpace($0) } ?? scalars.endIndex
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: scalars[start...])
+        return withoutTrailingSpaces(String(view))
+    }
+
+    /// Accorciato, a caratteri interi, finche' il nome intero del file sta nel limite; nil se non resta niente. Data, ora ed
+    /// estensione non si toccano mai.
+    private static func fitted(_ name: String, before tail: String) -> String? {
+        var head = name
+        while !head.isEmpty, !fits(head + tail) { head.removeLast() }
+        head = withoutTrailingSpaces(head)
+        return head.isEmpty ? nil : head
+    }
+
+    /// La forma piu' lunga fra quella scritta e quella scomposta, come `BackupBaseFiles.temporaryNameFits`.
+    private static func fits(_ fileName: String) -> Bool {
+        max(fileName.utf8.count, fileName.decomposedStringWithCanonicalMapping.utf8.count) <= BackupBaseFiles.maximumNameBytes
+    }
+
+    private static func withoutTrailingSpaces(_ name: String) -> String {
+        var scalars = name.unicodeScalars
+        while let last = scalars.last, isSpace(last) { scalars.removeLast() }
+        return String(scalars)
+    }
+
+    private static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
+        CharacterSet.whitespacesAndNewlines.contains(scalar)
     }
 }

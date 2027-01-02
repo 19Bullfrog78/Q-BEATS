@@ -47,6 +47,8 @@ import Foundation
 // ⚠️ CORRETTO A472 (22/12/2026; mandato A472, par. 2.8 c e d) — il risultato a schermo adesso c'e': quali canzoni lo dice
 // `songsWithBaseNotImported`, le parole `ImportResultSummary`. Il motivo resta solo nel registro (CD011 §2.2).
 // ⚠️ CORRETTO A475 (28/12/2026; mandato A475, par. 4.3) — prima: «le parole `ImportResultLines`».
+// ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — le parole adesso le ha `ImportResultPages`; e «Include audio», qui e
+// sotto, a schermo e' «Audio».
 
 /// Perche' una canzone entra senza la sua base. Il testo e' quello della riga di registro.
 enum BackupBaseRefusal: String, Equatable, Sendable {

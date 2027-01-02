@@ -111,7 +111,8 @@ enum CatalogText {
         return "\(songs) \(songWord), \(shows) \(showWord). Your unreadable library is set aside, not deleted."
     }
 
-    // A473 (23/12/2026; mandato A473, par. 3.9) — l'attesa dei due fogli del backup (UI/Components/BackupSheetNotices.swift).
+    // A473 (23/12/2026; mandato A473, par. 3.9) — l'attesa dei due fogli del backup (UI/Components/BackupPageKit.swift).
+    // ⚠️ CORRETTO A479 (31/12/2026; mandato A479, par. 4) — prima: «BackupSheetNotices.swift».
     // TESTO CD014 _2 §3.3 (158 A), firmato da Mauro il 17/12: i puntini sono U+2026. VoiceOver dice la frase senza puntini.
     static let loadingLibrary = "Loading library…"
     static let loadingLibrarySpoken = "Loading library"
