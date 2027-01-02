@@ -360,6 +360,8 @@ struct BackupPageBar: View {
 /// anello di quelle etichette e' `.animation(nil, value:)` col valore che cambia: «If animation is nil, the view doesn't animate»
 /// (https://developer.apple.com/documentation/swiftui/view/animation(_:value:), iOS 13). Non sta qui e non e' un `.transaction`
 /// che toglie ogni animazione: alle righe arriva anche quella della pagina che si chiude, e deve restare.
+/// ⚠️ CORRETTO A483 (02/01/2027; mandato A483, seguito 1, par. 2) — prima: «l'ultimo anello di quelle etichette». Vale ancora
+/// per tutte, tranne quella di `BackupPageButton`: li' dopo c'e' `backupPageTogether`.
 struct BackupPagePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -508,6 +510,7 @@ struct BackupPageButton: View {
                 .contentShape(shape)
                 // Al tocco non sfuma: `BackupPagePressStyle`.
                 .animation(nil, value: mode)
+                .backupPageTogether()
         }
         .buttonStyle(BackupPagePressStyle())
         // Spento o al lavoro la voce dice il nome e che e' spento.
@@ -519,6 +522,25 @@ struct BackupPageButton: View {
         switch role {
         case .primary: return mode == .off ? BackupPageColor.buttonOff : QStageTheme.blue
         case .quiet: return QStageTheme.surface
+        }
+    }
+}
+
+private extension View {
+    /// Il tasto e il suo anello si muovono insieme.
+    ///
+    /// A483 (02/01/2027; mandato A483, seguito 1, par. 1 e 2) — toccando «Export» a tastiera aperta l'anello era gia' in fondo,
+    /// fuori dal tasto, mentre il tasto scendeva. Misurato sul simulatore, iOS 26.2: l'anello si vede per la prima volta quando
+    /// il tasto sta gia' partendo, e sta subito al posto d'arrivo; se si era visto prima, scende con lui. Con `geometryGroup()`
+    /// resta al centro: «the group ensures that they stay locked together»
+    /// (https://developer.apple.com/documentation/swiftui/view/geometrygroup(), iOS 17).
+    /// Su iOS 16 non c'e': li' l'anello si vede ancora fuori dal tasto per un attimo, solo a tastiera aperta.
+    @ViewBuilder
+    func backupPageTogether() -> some View {
+        if #available(iOS 17.0, *) {
+            geometryGroup()
+        } else {
+            self
         }
     }
 }
