@@ -152,8 +152,9 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
         pubblica()
     }
 
-    private func pubblica() {
-        guard tempo != .misura else { return }
+    /// A483: la chiama anche lo strumento dell'anello, quando ha finito; mentre misura lui non si pubblica niente.
+    func pubblica() {
+        guard tempo != .misura, !MisuraAnelloStrumento.unico.misura else { return }
         let gesti = ["songs", "shows", "levetta", "audio", "info", "export", "cancel"]
             .map { "\($0)=\(conta[$0] ?? 0)" }.joined(separator: " ")
         let nuova = "fuoco=\(fuoco) cadute=\(cadute) \(gesti) impostazioni=\(impostazioni) testo=[\(testo.lowercased())] "
@@ -166,6 +167,11 @@ final class MisuraLevetteStrumento: NSObject, ObservableObject {
 
     /// Il tocco: la posizione di partenza e' quella che si vede adesso. Vale solo la prima volta.
     func parti(_ nome: String) {
+        // A483: con «-strumento anello» si misura l'anello, e solo dal tocco su «Export».
+        if MisuraAnelloScelte.attivo {
+            if nome == "export" { MisuraAnelloStrumento.unico.parti() }
+            return
+        }
         guard tempo == .prima, fuoco else { return }
         tempo = .misura
         evento = nome
@@ -375,6 +381,7 @@ struct MisuraLevetteRadice: View {
             .ignoresSafeArea()
             .sheet(isPresented: $aperto) { MisuraLevette() }
             .preferredColorScheme(.dark)
+            .onAppear { MisuraAnelloStrumento.unico.contaDaFermo() }
     }
 }
 
@@ -393,6 +400,8 @@ struct MisuraLevette: View {
     /// `BackupView.frozen` e `BackupView.isExporting`.
     @State private var lavoro = false
     @State private var gira = false
+    /// A483, T4: il tasto «al lavoro» un secondo prima di tutto il resto.
+    @State private var tastoPrima = false
     @State private var condiviso: File? = nil
     @State private var pagina: Int? = nil
     @State private var wholeHeight: CGFloat? = nil
@@ -462,10 +471,11 @@ struct MisuraLevette: View {
                     }
                     .scrollDismissesKeyboard(.immediately)
                 }
-                BackupPageFooter(title: BackupPageText.export, role: .primary, mode: occupato(4) ? .busy : .on,
-                                 safeBottom: CGFloat(space.safeBottom),
-                                 isLow: BackupSheetRules.isLow(height: space.height, sf: Double(sf)),
-                                 keyboard: CGFloat(space.keyboard), sf: sf) { esporta() }
+                // A483: `BackupPageFooter`, o la sua copia con «-copia si».
+                MisuraPiede(mode: occupato(4) || tastoPrima ? .busy : .on,
+                            safeBottom: CGFloat(space.safeBottom),
+                            isLow: BackupSheetRules.isLow(height: space.height, sf: Double(sf)),
+                            keyboard: CGFloat(space.keyboard), sf: sf) { esporta() }
             }
         }
         .backupNameTapAway(focus: $isNameFocused)
@@ -516,8 +526,21 @@ struct MisuraLevette: View {
 
     /// L'ordine di `BackupView.doExport`: il fuoco, `frozen`, `isExporting`, poi il lavoro in un `Task`.
     private func esporta() {
-        guard !lavoro else { return }
+        guard !lavoro, !tastoPrima else { return }
         strumento.parti("export")
+        if MisuraAnelloScelte.variante == .T4 {
+            tastoPrima = true
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                lavora()
+                tastoPrima = false
+            }
+        } else {
+            lavora()
+        }
+    }
+
+    private func lavora() {
         isNameFocused = false
         strumento.segna("export")
         guard !cose.isEmpty else { return }

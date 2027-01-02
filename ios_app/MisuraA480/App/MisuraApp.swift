@@ -11,6 +11,9 @@ struct MisuraApp: App {
             } else if UserDefaults.standard.string(forKey: "schermo") == "levette" {
                 // A482: la stessa pagina, compreso «al lavoro».
                 MisuraLevetteRadice()
+            } else if UserDefaults.standard.string(forKey: "schermo") == "tasti" {
+                // A483: i tasti fermi, per le foto.
+                MisuraTasti()
             } else {
                 MisuraRadice()
             }

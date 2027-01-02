@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    # A480 · MISURA, MAI SU MASTER: su questo ramo, al posto della build dell'app, le prove di MisuraA480.
+    # A480, A483 · MISURA, MAI SU MASTER: su questo ramo, al posto della build dell'app, le prove di MisuraA480.
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -24,7 +24,7 @@ jobs:
         working-directory: ios_app
         run: xcodegen generate
 
-      - name: Misura A482, le levette (simulatore)
+      - name: Misura A483, l'anello del tasto (simulatore)
         working-directory: ios_app
         run: |
           set -o pipefail
@@ -38,6 +38,7 @@ jobs:
             xcrun simctl list devices available || true
             exit 1
           fi
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           echo "Simulatore selezionato:"
           xcrun simctl list devices available | grep "$UDID"
           xcodebuild -version
@@ -55,23 +56,52 @@ jobs:
             -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
             -parallel-testing-enabled NO \
-            -only-testing:MisuraA480Prove/MisuraLevetteProve/testP3AlLavoro \
-            -only-testing:MisuraA480Prove/MisuraLevetteProve/testP5Scorrere \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA1Causa \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA2Giri \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testA3Foto \
             -resultBundlePath "$RUNNER_TEMP/misura.xcresult" \
             2>&1 | tee ../build_output.txt
+
+      # A483, in piu': lo schermo registrato, per guardare con gli occhi quello che dicono i numeri. Fuori dalla misura, perche'
+      # registrare rallenta il simulatore.
+      - name: Filmato
+        if: always() && env.UDID != ''
+        continue-on-error: true
+        working-directory: ios_app
+        run: |
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$RUNNER_TEMP/filmato.mp4" &
+          REGISTRA=$!
+          sleep 3
+          TEST_RUNNER_MISURA_FILE="$RUNNER_TEMP/filmato.txt" xcodebuild test-without-building \
+            -project QBeats.xcodeproj \
+            -scheme MisuraA480 \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO \
+            -only-testing:MisuraA480Prove/MisuraAnelloProve/testZFilmato \
+            > ../filmato_output.txt 2>&1 || true
+          kill -INT "$REGISTRA"
+          wait "$REGISTRA" || true
+          echo "=== FILMATO ==="
+          cat "$RUNNER_TEMP/filmato.txt" || tail -40 ../filmato_output.txt
+          ls -l "$RUNNER_TEMP/filmato.mp4"
 
       - name: Righe della misura
         if: always()
         run: |
-          echo "=== MISURA A482 ==="
+          echo "=== MISURA A483 ==="
           cat "$RUNNER_TEMP/misura.txt" 2>/dev/null || grep '^MISURA' build_output.txt || echo "nessuna riga"
-          echo "=== FINE MISURA A482 ==="
+          echo "=== FINE MISURA A483 ==="
           grep -E "error:|Test Case .*(passed|failed)|Executed [0-9]+ tests" build_output.txt || true
 
       - name: Risultati delle prove
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: misura-a482
-          path: ${{ runner.temp }}/misura.xcresult
+          name: misura-a483
+          path: |
+            ${{ runner.temp }}/misura.xcresult
+            ${{ runner.temp }}/misura.txt
+            ${{ runner.temp }}/filmato.txt
+            ${{ runner.temp }}/filmato.mp4
           if-no-files-found: ignore
